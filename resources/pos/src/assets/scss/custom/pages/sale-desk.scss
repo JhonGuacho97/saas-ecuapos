@@ -219,7 +219,7 @@
         // Mientras se ven las sugerencias de productos o el panel de
         // ajustes, la tarjeta va por encima del pie fijo para que no se
         // tapen.
-        &:has(.custom-search .wrapper ul li),
+        &:has(.psearch__panel),
         &:has(.sale-desk__adjust-panel) {
             position: relative;
             z-index: 25;
@@ -238,17 +238,21 @@
         min-width: 0;
         position: relative;
 
-        .custom-search > div > div {
+        .custom-search .psearch input {
             border: 1px solid var(--desk-border) !important;
             border-radius: 10px !important;
             background: var(--desk-field) !important;
             box-shadow: none !important;
+            color: var(--desk-text, #172033) !important;
+            height: 42px;
+            padding-right: 44px !important;
         }
 
-        .custom-search > div > div:focus-within {
+        .custom-search .psearch input:focus {
             background: #fff !important;
             border-color: #9dbbf9 !important;
             box-shadow: 0 0 0 3px rgba(21, 94, 239, .12) !important;
+            outline: none;
         }
     }
 

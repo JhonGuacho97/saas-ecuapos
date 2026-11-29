@@ -1,6 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {connect, useDispatch} from 'react-redux';
-import {ReactSearchAutocomplete} from 'react-search-autocomplete';
+import ProductSearchBox from '../../product-search/ProductSearchBox';
 import {addToast} from '../../../../store/action/toastAction';
 import {toastType} from '../../../../constants';
 import {searchPurchaseProduct} from '../../../../store/action/purchaseProductAction';
@@ -36,63 +36,52 @@ const ProductSearch = (props) => {
         presentationMode,
         initialSearchCode,
     } = props;
-    const [searchString, setSearchString] = useState("");
     const [presentationProduct, setPresentationProduct] = useState(null);
     const dispatch = useDispatch();
-    const filterProducts = isAllProducts && values.warehouse_id ? products.map((item) => ({
-        name: item.attributes.name, code: item.attributes.code, id: item.id,
-        variationLabel: item.attributes.variation_product?.variation_type_name || null,
-    })) : values.warehouse_id && products.filter((qty) => qty && qty.attributes && qty.attributes.stock && qty.attributes.stock.quantity > 0).map((item) => ({
-        name: item.attributes.name, code: item.attributes.code, id: item.id,
-        variationLabel: item.attributes.variation_product?.variation_type_name || null,
-    }))
 
-    useEffect(() => {
-        // Prellenado desde "Reponer" (dashboard): solo escribe el texto de
-        // búsqueda una vez que ya hay productos cargados para el almacén --
-        // el usuario sigue teniendo que elegirlo de la lista, esto no
-        // agrega nada al carrito por sí solo.
-        if (initialSearchCode && values.warehouse_id && filterProducts?.length && !searchString) {
-            setSearchString(initialSearchCode);
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [initialSearchCode, values.warehouse_id, filterProducts?.length]);
+    // Productos que se pueden buscar: con bodega elegida y, salvo en los
+    // formularios que aceptan todo (compras, etiquetas), solo con stock.
+    const searchItems = useMemo(() => {
+        if (!values.warehouse_id) return [];
+        const list = isAllProducts
+            ? products
+            : products.filter((item) => item?.attributes?.stock?.quantity > 0);
+        return list.map((item) => ({
+            id: item.id,
+            name: item.attributes.name,
+            code: item.attributes.code,
+            variationLabel: item.attributes.variation_product?.variation_type_name || null,
+            stock: item.attributes.stock?.quantity ?? null,
+            price: presentationMode === 'purchase' ? item.attributes.product_cost : item.attributes.product_price,
+        }));
+    }, [products, isAllProducts, values.warehouse_id, presentationMode]);
 
-    const onProductSearch = (code) => {
+    // Agrega al carrito el producto con ese código. Devuelve true si el
+    // código era de un producto (agregado o avisado como repetido).
+    const addByCode = (code) => {
         if (!values.warehouse_id) {
-            handleValidation();
-        } else {
-            setSearchString(code);
-            const matchedProduct = products.find((item) => item.attributes.code === code || item.attributes.code === code.code);
-            const newId = matchedProduct ? [matchedProduct.id] : [];
-            const finalIdArrays = customProducts.map((id) => id.product_id);
-            const finalId = finalIdArrays.filter((finalIdArray) => finalIdArray === newId[0]);
-            if (finalId[0] !== undefined) {
-                if (updateProducts.find(exitId => exitId.product_id === finalId[0])) {
-                    dispatch(addToast({
-                        text: getFormattedMessage('globally.product-already-added.validate.message'),
-                        type: toastType.ERROR
-                    }));
-                } else if (presentationMode && matchedProduct?.attributes?.manage_presentations) {
-                    // Este producto vende/compra por presentaciones -- se
-                    // pregunta cuál y cuántas en vez de agregar directo.
-                    setPresentationProduct(matchedProduct);
-                } else {
-                    searchPurchaseProduct(newId[0])
-                    const pushArray = [...customProducts]
-                    if (updateProducts.filter(product => product.code === code || product.code === code.code).length > 0) {
-                        setUpdateProducts(updateProducts => updateProducts.map((item) => {
-                            return item
-                        }))
-                    } else {
-                        const newProduct = pushArray.find(element => element.product_id === finalId[0]);
-                        setUpdateProducts([...updateProducts, newProduct]);
-                    }
-                }
-                removeSearchClass();
-                setSearchString("");
-            }
+            handleValidation?.();
+            return false;
         }
+        const matchedProduct = products.find((item) => item.attributes.code === code);
+        if (!matchedProduct) return false;
+        const baseLine = customProducts.find((line) => line.product_id === matchedProduct.id);
+        if (!baseLine) return false;
+
+        if (updateProducts.find((line) => line.product_id === matchedProduct.id)) {
+            dispatch(addToast({
+                text: getFormattedMessage('globally.product-already-added.validate.message'),
+                type: toastType.ERROR
+            }));
+        } else if (presentationMode && matchedProduct?.attributes?.manage_presentations) {
+            // Este producto vende/compra por presentaciones -- se
+            // pregunta cuál y cuántas en vez de agregar directo.
+            setPresentationProduct(matchedProduct);
+        } else {
+            searchPurchaseProduct(matchedProduct.id);
+            setUpdateProducts([...updateProducts, baseLine]);
+        }
+        return true;
     }
 
     const onPresentationConfirm = (product, presentation, qty) => {
@@ -133,39 +122,14 @@ const ProductSearch = (props) => {
         setPresentationProduct(null);
     }
 
-    const handleOnSearch = (string) => {
-        onProductSearch(string);
-    }
-
-    const handleOnSelect = (result) => {
-        onProductSearch(result);
-    }
-
-    const formatResult = (item) => {
-        return (
-            <span onClick={(e) => e.stopPropagation()}>{item.code} ({item.name}{item.variationLabel ? ` - ${item.variationLabel}` : ""})</span>
-        )
-    }
-
-    const removeSearchClass = () => {
-        const html = document.getElementsByClassName(`custom-search`)[0].firstChild.firstChild.lastChild;
-        html.style.display = 'none'
-    }
-
     return (
         <div className='position-relative custom-search'>
-            <ReactSearchAutocomplete
-                items={filterProducts}
-                onSearch={handleOnSearch}
-                inputSearchString={searchString}
-                fuseOptions={{keys: ['code', 'name', 'variationLabel']}}
-                maxResults={30}
-                resultStringKeyName='code'
+            <ProductSearchBox
+                items={searchItems}
+                onSelect={(item) => addByCode(item.code)}
+                onSearch={(text) => addByCode(text.trim())}
+                initialQuery={values.warehouse_id && searchItems.length ? (initialSearchCode || '') : ''}
                 placeholder={placeholderText('globally.search.field.label')}
-                onSelect={handleOnSelect}
-                formatResult={formatResult}
-                showIcon={false}
-                showClear={false}
             />
             <FontAwesomeIcon icon={faSearch}
                              className='d-flex align-items-center top-0 bottom-0 react-search-icon my-auto text-gray-600 position-absolute'/>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Col } from "react-bootstrap-v5";
-import { ReactSearchAutocomplete } from "react-search-autocomplete";
+import ProductSearchBox from "../../../shared/components/product-search/ProductSearchBox";
 import { connect, useDispatch } from "react-redux";
 import {
     posSearchCodeProduct,
@@ -25,8 +25,6 @@ const ProductSearchbar = (props) => {
         posSearchNameProduct,
         catalogPreview,
     } = props;
-    const [searchString, setSearchString] = useState("");
-    const [keyDown, setKeyDown] = useState(false);
     const [showPresentationModal, setShowPresentationModal] = useState(false);
     const [presentationProduct, setPresentationProduct] = useState(null);
     const dispatch = useDispatch();
@@ -40,24 +38,9 @@ const ProductSearchbar = (props) => {
             code: item.attributes.code,
             id: item.id,
             variationLabel: item.attributes.variation_product?.variation_type_name || null,
+            stock: item.attributes.stock.quantity,
+            price: item.attributes.product_price,
         })), [posAllProducts]);
-
-    const formatResult = (item) => {
-        return (
-            <span style={{ display: "block", textAlign: "left" }}>
-                {" "}
-                {item.code} ({item.name}
-                {item.variationLabel ? ` - ${item.variationLabel}` : ""})
-            </span>
-        );
-    };
-
-    const removeSearchClass = () => {
-        const html =
-            document.getElementsByClassName(`search-bar`)[0].firstChild
-                .firstChild.lastChild;
-        html.style.display = "none";
-    };
 
     // Se llama al confirmar el modal de presentaciones (código de barras o
     // búsqueda por texto de un producto con manage_presentations). Misma
@@ -199,9 +182,6 @@ const ProductSearchbar = (props) => {
             if (matchedProduct?.attributes?.manage_presentations) {
                 setPresentationProduct(matchedProduct);
                 setShowPresentationModal(true);
-                removeSearchClass();
-                setSearchString("");
-                setKeyDown(false);
                 return;
             }
 
@@ -210,8 +190,6 @@ const ProductSearchbar = (props) => {
             } else {
                 posSearchNameProduct(nameSearch[0]);
             }
-            removeSearchClass();
-            setSearchString("");
             play();
             // Para que el cajero pueda seguir escaneando código tras código
             // sin tener que hacer clic en el campo cada vez.
@@ -248,59 +226,36 @@ const ProductSearchbar = (props) => {
                                 : item
                         )
                     );
-                    setKeyDown(false);
-                }
+                    }
             } else {
                 setUpdateProducts([...updateProducts, { ...newProduct }]);
-                setKeyDown(false);
-                removeSearchClass(true);
             }
         }
     };
 
-    let scanProductBarCode = false;
-    const handleOnSelect = (result) => {
-        if (keyDown === false && scanProductBarCode === true) {
-            onProductSearch(result);
-            scanProductBarCode = false;
-        }
-
-        if (searchString.trim()?.length !== 0) {
-            onProductSearch(result);
-        }
-    };
-
-    const handleOnSearch = (string) => {
-        if (string.trim() !== "") {
-            setSearchString(string);
-            const codeSearch = posAllProducts.filter(
-                (item) => item.attributes.code === string
+    // Mientras se escribe: si el texto es el código exacto de un producto
+    // (lector de código de barras) se agrega directo, o se avisa si no
+    // tiene stock. Devuelve true para que el buscador limpie el campo.
+    const handleExactCode = (text) => {
+        const code = text.trim();
+        if (!code) return false;
+        const matches = posAllProducts.filter((item) => item.attributes.code === code);
+        if (matches.length !== 1) return false;
+        if (matches[0].attributes?.stock?.quantity > 0) {
+            onProductSearch({
+                name: matches[0].attributes.name,
+                code: matches[0].attributes.code,
+                id: matches[0].id,
+            });
+        } else {
+            dispatch(
+                addToast({
+                    text: getFormattedMessage("pos.this.product.out.of.stock.message"),
+                    type: toastType.ERROR,
+                })
             );
-            if (codeSearch.length > 0) {
-                if (codeSearch[0].attributes?.stock?.quantity > 0) {
-                    if (codeSearch?.length === 1) {
-                        scanProductBarCode = true;
-                        const data = {
-                            name: codeSearch[0]?.attributes?.name,
-                            code: codeSearch[0]?.attributes?.code,
-                            id: codeSearch[0]?.id,
-                        };
-                        handleOnSelect(data);
-                        setSearchString("");
-                    }
-                } else {
-                    dispatch(
-                        addToast({
-                            text: getFormattedMessage(
-                                "pos.this.product.out.of.stock.message"
-                            ),
-                            type: toastType.ERROR,
-                        })
-                    );
-                    setSearchString("");
-                }
-            }
         }
+        return true;
     };
 
     const inputFocus = () => {
@@ -327,23 +282,13 @@ const ProductSearchbar = (props) => {
 
     return (
         <Col className="position-relative my-3 search-bar col-xxl-8 col-lg-12 col-12">
-            <ReactSearchAutocomplete
-                placeholder={placeholderText("pos-globally.search.field.label")}
+            <ProductSearchBox
                 items={filterProduct}
-                onSearch={handleOnSearch}
-                inputSearchString={searchString}
-                fuseOptions={{
-                    keys: ["name", "code"],
-                    useExtendedSearch: true  // ← búsqueda exacta
-                }}
-                resultStringKeyName="code"
-                onSelect={(data) => {
-                    handleOnSelect(data);
-                }}
-                formatResult={formatResult}
-                showIcon={false}
-                showClear={false}
+                onSelect={(item) => onProductSearch({ code: item.code, id: item.id, name: item.name })}
+                onSearch={handleExactCode}
+                placeholder={placeholderText("pos-globally.search.field.label")}
                 autoFocus={true}
+                inputProps={{ "data-test": "search-input" }}
             />
             <i className="bi bi-search fs-2 react-search-icon position-absolute top-0 bottom-0 d-flex align-items-center ms-2" />
             {presentationProduct && (

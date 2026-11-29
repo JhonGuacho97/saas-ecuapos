@@ -1,0 +1,127 @@
+// Buscador de productos (POS y formularios). El campo toma el estilo de su
+// contenedor (.search-bar en el POS, .custom-search en los formularios);
+// aquí solo va la lista de resultados.
+.psearch {
+    position: relative;
+    width: 100%;
+
+    &__panel {
+        background: #fff;
+        border: 1px solid #e6eaf0;
+        border-radius: 12px;
+        box-shadow: 0 16px 40px rgba(23, 32, 51, .14);
+        left: 0;
+        overflow: hidden;
+        position: absolute;
+        right: 0;
+        top: calc(100% + 6px);
+        z-index: 1060;
+    }
+
+    &__list {
+        list-style: none;
+        margin: 0;
+        max-height: 360px;
+        overflow-y: auto;
+        padding: 4px;
+    }
+
+    &__item {
+        align-items: center;
+        border-radius: 9px;
+        cursor: pointer;
+        display: flex;
+        gap: 12px;
+        justify-content: space-between;
+        padding: 8px 10px;
+
+        &.is-active {
+            background: #eef4ff;
+        }
+    }
+
+    &__main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    &__name {
+        color: #172033;
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__variant {
+        background: #f1f3f7;
+        border-radius: 6px;
+        color: #475467;
+        font-size: 11.5px;
+        font-weight: 600;
+        margin-left: 6px;
+        padding: 1px 6px;
+    }
+
+    &__meta {
+        color: #697386;
+        display: flex;
+        font-size: 12px;
+        gap: 10px;
+        margin-top: 1px;
+    }
+
+    &__code {
+        font-variant-numeric: tabular-nums;
+    }
+
+    mark {
+        background: #fff1b8;
+        border-radius: 3px;
+        color: inherit;
+        padding: 0;
+    }
+
+    &__stock {
+        background: #e8f7ee;
+        border-radius: 999px;
+        color: #16834a;
+        flex: none;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 3px 9px;
+        white-space: nowrap;
+
+        &.is-empty {
+            background: #fdecec;
+            color: #c0362c;
+        }
+    }
+
+    &__note,
+    &__more,
+    &__empty {
+        color: #697386;
+        font-size: 12.5px;
+        padding: 9px 14px;
+    }
+
+    &__note {
+        background: #fffaeb;
+        border-bottom: 1px solid #fdeccb;
+        color: #93590b;
+    }
+
+    &__more {
+        border-top: 1px solid #f1f3f7;
+        text-align: center;
+    }
+
+    &__empty {
+        padding: 18px 14px;
+        text-align: center;
+    }
+}
