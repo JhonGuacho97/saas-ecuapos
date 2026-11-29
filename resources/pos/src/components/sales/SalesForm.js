@@ -67,6 +67,8 @@ const SalesForm = (props) => {
     const [customerDraft, setCustomerDraft] = useState(null);
     const [adjustOpen, setAdjustOpen] = useState(false);
     const [notesOpen, setNotesOpen] = useState(Boolean(singleSale?.notes));
+    // Efectivo que entrega el cliente (opcional) para calcular el cambio.
+    const [cashReceived, setCashReceived] = useState('');
     const adjustRef = useRef(null);
     const searchRef = useRef(null);
 
@@ -158,8 +160,33 @@ const SalesForm = (props) => {
         saleValue.warehouse_id.value && fetchProductsByWarehouse(saleValue?.warehouse_id?.value)
     }, [saleValue.warehouse_id.value])
 
+    // Efectivo recibido y cambio. Solo aplica al cobrar en efectivo
+    // (Pagado o Abono) al crear la venta o convertir una cotización.
+    // "due" es lo que se cobra ahora: el total, o el abono si es Abono.
+    const getCashInfo = () => {
+        const status = Number(saleValue.payment_status?.value ?? saleValue.payment_status);
+        const type = Number(saleValue.payment_type?.value ?? saleValue.payment_type);
+        const applies = (!singleSale || Boolean(isQuotation)) && type === 1 && [1, 3].includes(status);
+        const due = status === 3
+            ? Number(saleValue.initial_payment_amount || 0)
+            : Number(calculateCartTotalAmount(updateProducts, saleValue));
+        const received = Number(cashReceived);
+        const entered = applies && cashReceived !== '' && received > 0;
+        const diff = Math.round((received - due) * 100) / 100;
+        return {
+            applies,
+            status,
+            due,
+            received,
+            entered,
+            change: entered && diff > 0 ? diff : 0,
+            missing: entered && diff < 0 ? -diff : 0,
+        };
+    };
+
     const handleValidation = () => {
         let error = {};
+        const cash = getCashInfo();
         let isValid = false;
         // Antes solo detectaba quantity === 0 -- un valor negativo
         // (pegado o escrito a mano en el input, que no bloquea el
@@ -183,6 +210,8 @@ const SalesForm = (props) => {
             error['payment_type'] = getFormattedMessage("globally.payment.type.validate.label")
         } else if (Number(saleValue.payment_status?.value) === 3 && (!(Number(saleValue.initial_payment_amount) > 0) || Number(saleValue.initial_payment_amount) >= Number(calculateCartTotalAmount(updateProducts, saleValue)))) {
             dispatch(addToast({ text: 'El abono inicial debe ser mayor a cero y menor al total de la venta.', type: toastType.ERROR }))
+        } else if (cash.missing > 0) {
+            error['cash_received'] = `El efectivo recibido no alcanza: faltan ${frontSetting.value?.currency_symbol || '$'}${cash.missing.toFixed(2)}.`;
         } else if (creditProfile?.credit_enabled) {
             const total = Number(calculateCartTotalAmount(updateProducts, saleValue));
             const paid = Number(saleValue.payment_status?.value) === 1 ? total : Number(saleValue.initial_payment_amount || 0);
@@ -349,6 +378,14 @@ const SalesForm = (props) => {
             payment_terms_days: Number(prepareData.payment_terms_days || 0),
             payment_due_date: Number(prepareData.payment_status?.value) === 1 ? null : prepareData.payment_due_date,
         }
+        // Pagado en efectivo con monto recibido: se manda como en el POS
+        // (lista de pagos). El servidor guarda lo entregado y descuenta el
+        // cambio, que no cuenta como ingreso. Sin monto, queda como antes.
+        const cash = getCashInfo();
+        if (cash.entered && cash.status === 1 && cash.missing === 0) {
+            formValue.received_amount = cash.received;
+            formValue.payments = [{ payment_type: 1, amount: cash.received }];
+        }
         return formValue
     };
 
@@ -416,6 +453,11 @@ const SalesForm = (props) => {
         { value: 2, label: 'Cheque' },
         { value: 4, label: 'Otro' },
     ];
+    const cash = getCashInfo();
+    // Atajos de billetes: "Exacto" y hasta 3 billetes que cubran el monto.
+    const cashQuickAmounts = cash.due > 0
+        ? [1, 2, 5, 10, 20, 50, 100].filter((bill) => bill > cash.due).slice(0, 3)
+        : [];
     const canEditCustomer = Boolean(selectedCustomerFlat) && !selectedCustomerFlat.es_consumidor_final;
     const submitRef = useRef(null);
 
@@ -678,6 +720,35 @@ const SalesForm = (props) => {
                                     )}
                                 </div>
                             )}
+                            {cash.applies && cash.due > 0 && (
+                                <div className='sale-desk__cash'>
+                                    <label className='sale-desk__cash-field'>
+                                        <span>Recibido</span>
+                                        <InputGroup>
+                                            <InputGroup.Text>{currency}</InputGroup.Text>
+                                            <input className={`form-control ${errors['cash_received'] ? 'is-invalid' : ''}`}
+                                                type='number' min='0' step='0.01' inputMode='decimal'
+                                                value={cashReceived} placeholder={cash.due.toFixed(2)}
+                                                aria-label='Efectivo recibido'
+                                                onChange={(e) => { setCashReceived(e.target.value); setErrors((current) => ({ ...current, cash_received: '' })); }} />
+                                        </InputGroup>
+                                    </label>
+                                    <div className={`sale-desk__cash-change ${cash.missing > 0 ? 'is-short' : cash.change > 0 ? 'is-change' : ''}`}
+                                        aria-live='polite'>
+                                        <span>{cash.missing > 0 ? 'Faltan' : 'Cambio a entregar'}</span>
+                                        <strong>{money(cash.missing > 0 ? cash.missing : cash.change)}</strong>
+                                    </div>
+                                    <div className='sale-desk__cash-quick'>
+                                        <button type='button' onClick={() => setCashReceived(cash.due.toFixed(2))}>Exacto</button>
+                                        {cashQuickAmounts.map((bill) => (
+                                            <button key={bill} type='button' onClick={() => setCashReceived(String(bill))}>
+                                                {currency}{bill}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {errors['cash_received'] && <small className='sale-desk__error'>{errors['cash_received']}</small>}
+                                </div>
+                            )}
                             {(errors['payment_status'] || errors['payment_type'] || errors['status_id']) && (
                                 <small className='sale-desk__error'>{errors['payment_status'] || errors['payment_type'] || errors['status_id']}</small>
                             )}
@@ -714,6 +785,12 @@ const SalesForm = (props) => {
                             <strong>{money(grandTotal)}</strong>
                         </span>
                     </button>
+                    {cash.entered && cash.missing === 0 && (
+                        <div className='sale-desk__cash-summary'>
+                            <span>Recibido <b>{money(cash.received)}</b></span>
+                            <span>Cambio <b>{money(cash.change)}</b></span>
+                        </div>
+                    )}
                 </section>
             </footer>
 

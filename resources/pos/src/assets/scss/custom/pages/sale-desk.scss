@@ -493,6 +493,115 @@
         }
     }
 
+    // Efectivo recibido y cambio
+    &__cash {
+        align-items: end;
+        display: grid;
+        gap: 8px 12px;
+        grid-template-columns: minmax(130px, 170px) minmax(0, 1fr);
+
+        .sale-desk__error {
+            grid-column: 1 / -1;
+        }
+    }
+
+    &__cash-field {
+        display: grid;
+        gap: 4px;
+        margin: 0;
+
+        > span {
+            color: #64748b;
+            font-size: 11.5px;
+            font-weight: 600;
+        }
+
+        .form-control,
+        .input-group-text {
+            font-size: 14px;
+            font-weight: 600;
+            height: 38px;
+        }
+    }
+
+    &__cash-change {
+        background: #f4f6f9;
+        border: 1px solid var(--desk-border);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-height: 38px;
+        padding: 4px 12px;
+
+        span {
+            color: #64748b;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        strong {
+            color: #334155;
+            font-size: 17px;
+            font-variant-numeric: tabular-nums;
+            font-weight: 800;
+            line-height: 1.15;
+        }
+
+        &.is-change {
+            background: #e8f7ee;
+            border-color: #b7e4c7;
+
+            strong { color: #16834a; }
+        }
+
+        &.is-short {
+            background: #fdecec;
+            border-color: #f5c2c0;
+
+            strong { color: #c0362c; }
+        }
+    }
+
+    &__cash-quick {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        grid-column: 1 / -1;
+
+        button {
+            background: #fff;
+            border: 1px solid var(--desk-border);
+            border-radius: 8px;
+            color: #334155;
+            font-size: 12.5px;
+            font-variant-numeric: tabular-nums;
+            font-weight: 600;
+            padding: 4px 12px;
+
+            &:hover {
+                background: var(--desk-primary-soft);
+                border-color: #c9dafc;
+                color: var(--desk-primary);
+            }
+        }
+    }
+
+    &__cash-summary {
+        background: rgba(0, 0, 0, .16);
+        display: flex;
+        font-size: 12.5px;
+        gap: 12px;
+        justify-content: space-between;
+        padding: 7px 16px;
+
+        b {
+            font-variant-numeric: tabular-nums;
+            font-weight: 800;
+            margin-left: 4px;
+        }
+    }
+
     &__pay-note {
         align-items: center;
         color: var(--desk-muted);
