@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {connect} from 'react-redux';
 import {useNavigate} from 'react-router-dom';
 import SalesForm from './SalesForm';
@@ -17,13 +17,23 @@ const CreateSale = (props) => {
         fetchAllWarehouses();
     }, []);
 
+    // Al guardar bien se queda en esta pantalla con el formulario limpio
+    // (se vuelve a montar) y conserva la elección de factura o recibo.
+    const [formKey, setFormKey] = useState(0);
+    const [lastEmitir, setLastEmitir] = useState(false);
+
     const addSaleData = (formValue, emitirFacturaSri = false) => {
-        addSale(formValue, navigate, emitirFacturaSri);
+        addSale(formValue, navigate, emitirFacturaSri, () => {
+            setLastEmitir(emitirFacturaSri);
+            setFormKey((value) => value + 1);
+            window.scrollTo(0, 0);
+        });
     };
 
     return (
         <MasterLayout>
-            <SalesForm addSaleData={addSaleData} customers={customers} warehouses={warehouses}/>
+            <SalesForm key={formKey} addSaleData={addSaleData} customers={customers} warehouses={warehouses}
+                initialEmitirFacturaSri={lastEmitir}/>
         </MasterLayout>
     )
 };

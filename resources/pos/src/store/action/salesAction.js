@@ -95,7 +95,9 @@ export const fetchSale =
                 });
         };
 
-export const addSale = (sale, navigate, emitirFacturaSri = false) => async (dispatch) => {
+// onSuccess: si se pasa, se llama en vez de ir al listado (Crear venta
+// se queda en la pantalla y se limpia para la siguiente venta).
+export const addSale = (sale, navigate, emitirFacturaSri = false, onSuccess = null) => async (dispatch) => {
     dispatch(setSavingButton(true));
     await apiConfig
         .post(apiBaseURL.SALES, sale)
@@ -134,13 +136,17 @@ export const addSale = (sale, navigate, emitirFacturaSri = false) => async (disp
                     });
             }
 
-            navigate("/app/sales");
             dispatch(setSavingButton(false));
+            if (onSuccess) {
+                onSuccess(response.data.data);
+            } else {
+                navigate("/app/sales");
+            }
         })
         .catch(({ response }) => {
             dispatch(setSavingButton(false));
             dispatch(
-                addToast({ text: response.data.message, type: toastType.ERROR })
+                addToast({ text: response?.data?.message || "No se pudo guardar la venta", type: toastType.ERROR })
             );
         });
 };

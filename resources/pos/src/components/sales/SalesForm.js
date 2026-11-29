@@ -45,6 +45,7 @@ const SalesForm = (props) => {
         fetchFrontSetting,
         frontSetting,
         isQuotation, allConfigData, settings, isSaving, updatePosCustomer,
+        initialEmitirFacturaSri = false,
         backTo = isQuotation ? '/app/quotations' : '/app/sales'
     } = props;
 
@@ -58,7 +59,7 @@ const SalesForm = (props) => {
     const [subTotal, setSubTotal] = useState('');
     const [newSaleUnit, setNewSaleUnit] = useState('');
     const [isPaymentType, setIsPaymentType] = useState(false)
-    const [emitirFacturaSri, setEmitirFacturaSri] = useState(false);
+    const [emitirFacturaSri, setEmitirFacturaSri] = useState(initialEmitirFacturaSri);
     const [modalShowCustomer, setModalShowCustomer] = useState(false);
     const [modalEditCustomer, setModalEditCustomer] = useState(false);
     const [modalHistorial, setModalHistorial] = useState(false);
