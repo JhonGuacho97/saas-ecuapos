@@ -453,9 +453,96 @@ export const asideStyles = `
     margin: 0 !important;
   }
 
+  /* Minimizado: solo el ícono, centrado. El nombre sale como tooltip.
+     El enlace vive dentro del nombre, así que no se oculta: se estira,
+     invisible, sobre todo el botón para que el clic en el ícono navegue. */
+  .aside-menu-container.collapsed .pro-menu-item > .pro-inner-item {
+    position: relative;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item > .pro-inner-item > .pro-item-content {
+    position: absolute !important;
+    inset: 0;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    color: transparent !important;
+    font-size: 0 !important;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item > .pro-inner-item > .pro-item-content > a {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: transparent !important;
+    font-size: 0 !important;
+    border-radius: 12px;
+  }
+
+  .aside-menu-container.collapsed .pro-sub-menu > .pro-inner-item > .pro-item-content,
+  .aside-menu-container.collapsed .pro-sub-menu > .pro-inner-item > .pro-arrow-wrapper {
+    display: none !important;
+  }
+
+  /* La barra de scroll se oculta (sigue desplazando) para no correr los
+     íconos a la izquierda. */
+  .aside-menu-container.collapsed .sidebar-scrolling {
+    scrollbar-width: none;
+  }
+
+  .aside-menu-container.collapsed .sidebar-scrolling::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* El tema viejo (_sidebar.scss) pone un borde morado a la izquierda del
+     activo y al pasar el mouse con un selector más fuerte; aquí se anula. */
+  .aside-menu-container.pro-sidebar .pro-menu .pro-menu-item > .pro-inner-item,
+  .aside-menu-container.pro-sidebar .pro-menu .pro-menu-item > .pro-inner-item:hover,
+  .aside-menu-container.pro-sidebar .pro-menu .pro-menu-item.active > .pro-inner-item,
+  .aside-menu-container.pro-sidebar .pro-menu .pro-menu-item.pro-sub-menu.pro-active-sub > div.pro-inner-item {
+    border-left: 0 !important;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item > .pro-inner-item {
+    border-radius: 12px !important;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item > .pro-inner-item:hover {
+    background: var(--sidebar-hover) !important;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item .pro-icon,
+  .aside-menu-container.collapsed .pro-menu-item .pro-icon svg {
+    font-size: 15px !important;
+  }
+
+  /* Dónde estoy: fondo azul suave, ícono azul y una barra en el borde. */
+  .aside-menu-container.collapsed .sidebar-scrolling > .pro-menu > ul > li {
+    position: relative;
+  }
+
   .aside-menu-container.collapsed .pro-menu-item.active > .pro-inner-item,
   .aside-menu-container.collapsed .pro-sub-menu.pro-active-sub > .pro-inner-item {
-    box-shadow: inset 0 -3px 0 var(--sidebar-primary);
+    background: var(--sidebar-primary-soft) !important;
+    box-shadow: inset 0 0 0 1px #d4e2ff !important;
+  }
+
+  .aside-menu-container.collapsed .pro-menu-item.active > .pro-inner-item:hover,
+  .aside-menu-container.collapsed .pro-sub-menu.pro-active-sub > .pro-inner-item:hover {
+    background: var(--sidebar-primary-hover) !important;
+  }
+
+  .aside-menu-container.collapsed .sidebar-scrolling > .pro-menu > ul > li.active::before,
+  .aside-menu-container.collapsed .sidebar-scrolling > .pro-menu > ul > li.pro-active-sub::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: -10px;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: var(--sidebar-primary);
   }
 
   .aside-menu-container.rtl > .pro-sidebar-inner {

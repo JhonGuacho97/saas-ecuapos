@@ -22,7 +22,15 @@ const MasterLayout = (props) => {
         allConfigData,
     } = props;
     const [isResponsiveMenu, setIsResponsiveMenu] = useState(false);
-    const [isMenuCollapse, setIsMenuCollapse] = useState(false);
+    // El menú minimizado se recuerda entre pantallas (cada página monta su
+    // propio MasterLayout) y al recargar.
+    const [isMenuCollapse, setIsMenuCollapse] = useState(() => {
+        try {
+            return localStorage.getItem("sidebar_collapsed") === "1";
+        } catch (error) {
+            return false;
+        }
+    });
     const newRoutes = config && prepareRoutes(config);
     const token = localStorage.getItem(Tokens.ADMIN);
 
@@ -37,7 +45,13 @@ const MasterLayout = (props) => {
     };
 
     const menuIconClick = () => {
-        setIsMenuCollapse(!isMenuCollapse);
+        const next = !isMenuCollapse;
+        setIsMenuCollapse(next);
+        try {
+            localStorage.setItem("sidebar_collapsed", next ? "1" : "0");
+        } catch (error) {
+            // Sin almacenamiento: solo dura en esta pantalla.
+        }
     };
 
     return (

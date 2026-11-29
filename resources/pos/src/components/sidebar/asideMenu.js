@@ -292,6 +292,30 @@ const AsideMenu = (props) => {
                                         aria-label={intl.formatMessage({ id: `${mainItems.title}` })}
                                         className={isSubActive(mainItems) ? "pro-active-sub myDIV" : "myDIV"}
                                         icon={mainItems.fontIcon}
+                                        // Minimizado, la lista flotante queda recortada por
+                                        // el sidebar: al tocar el ícono se expande el menú
+                                        // con este grupo abierto.
+                                        onClick={compactMenu ? () => {
+                                            const label = intl.formatMessage({ id: `${mainItems.title}` });
+                                            menuIconClick();
+                                            setTimeout(() => {
+                                                // Al expandir se vuelve a dibujar: se busca de nuevo.
+                                                const group = [...document.querySelectorAll(".aside-menu-container .pro-sub-menu")]
+                                                    .find((el) => el.getAttribute("aria-label") === label);
+                                                if (!group) return;
+                                                const list = group.querySelector(".pro-inner-list-item");
+                                                if (list && list.classList.contains("closed")) {
+                                                    group.querySelector(".pro-inner-item")?.click();
+                                                }
+                                                setTimeout(() => {
+                                                    const scroller = group.closest(".sidebar-scrolling");
+                                                    if (!scroller) return;
+                                                    // 70px: buscador fijo arriba del menú.
+                                                    const offset = group.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 70;
+                                                    scroller.scrollTo({ top: scroller.scrollTop + offset });
+                                                }, 400);
+                                            }, 250);
+                                        } : undefined}
                                     >
                                         {mainItems.newRoute.map((subItem, idx) => (
                                             <MenuItem
