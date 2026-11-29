@@ -1769,6 +1769,24 @@
         background: var(--pos-surface) !important;
     }
 
+    // Buscador de productos: mismo alto (48px) y borde que la caja de
+    // antes, y foco azul suave en vez del contorno negro del navegador.
+    .search-bar .psearch input {
+        height: 48px !important;
+        min-height: 48px !important;
+        border: 1px solid var(--pos-border) !important;
+        border-radius: 12px !important;
+        background: var(--pos-surface) !important;
+        padding-left: 52px !important;
+        outline: none !important;
+        transition: border-color .15s ease, box-shadow .15s ease !important;
+    }
+
+    .search-bar .psearch input:focus {
+        border-color: #9dbbf9 !important;
+        box-shadow: 0 0 0 3px rgba(21, 94, 239, .12) !important;
+    }
+
     .react-search-icon {
         color: #8a94a6;
     }

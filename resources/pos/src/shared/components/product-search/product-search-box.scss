@@ -5,6 +5,11 @@
     position: relative;
     width: 100%;
 
+    input:focus,
+    input:focus-visible {
+        outline: none;
+    }
+
     &__panel {
         background: #fff;
         border: 1px solid #e6eaf0;
