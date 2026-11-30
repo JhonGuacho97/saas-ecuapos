@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { connect } from "react-redux";
 import MasterLayout from "../MasterLayout";
 import TabTitle from "../../shared/tab-title/TabTitle";
@@ -51,6 +52,44 @@ const Kardex = (props) => {
     const [page, setPage] = useState(1);
 
     const currencySymbol = frontSetting?.value?.currency_symbol;
+
+    // Abierto desde el detalle de existencias: ?product_id=&warehouse_id=&start_date=
+    // elige ese producto y bodega y busca de una vez.
+    const location = useLocation();
+    const preset = useMemo(() => {
+        const params = new URLSearchParams(location.search);
+        return {
+            product: params.get("product_id"),
+            warehouse: params.get("warehouse_id"),
+            start: params.get("start_date"),
+        };
+    }, [location.search]);
+    const [presetApplied, setPresetApplied] = useState(false);
+
+    useEffect(() => {
+        if (presetApplied || !preset.product) return;
+        const productList = Array.isArray(products) ? products : [];
+        const warehouseList = Array.isArray(warehouses) ? warehouses : [];
+        const product = productList.find((item) => String(item.id) === String(preset.product));
+        const warehouse = warehouseList.find((item) => String(item.id) === String(preset.warehouse)) || warehouseList[0];
+        if (!product || !warehouse) return;
+        const variation = product.attributes?.variation_product?.variation_type_name;
+        const nextProduct = { value: product.id, label: variation ? `${product.attributes.name} (${variation})` : product.attributes?.name };
+        const nextWarehouse = { value: warehouse.id, label: warehouse.attributes?.name };
+        const start = /^\d{4}-\d{2}-\d{2}$/.test(preset.start || "") ? preset.start : startDate;
+        setProductValue(nextProduct);
+        setWarehouseValue(nextWarehouse);
+        setStartDate(start);
+        setPresetApplied(true);
+        fetchKardex({
+            warehouse_id: nextWarehouse.value,
+            product_id: nextProduct.value,
+            start_date: start,
+            end_date: endDate,
+            movement_type: movementValue.value,
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [products, warehouses, preset, presetApplied]);
 
     useEffect(() => {
         fetchAllWarehouses();

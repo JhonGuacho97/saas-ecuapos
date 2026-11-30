@@ -11,7 +11,7 @@ import { currencySymbolHandling, getFormattedMessage } from "../../sharedMethod"
  * espacio entre ellas), para que se lea como una fila de resumen y no
  * como un bloque apretado.
  */
-const SalesTotalsBar = () => {
+const SalesTotalsBar = ({ variant } = {}) => {
     const { saleTotals, frontSetting, allConfigData, totalRecord } = useSelector(
         (state) => state
     );
@@ -40,7 +40,7 @@ const SalesTotalsBar = () => {
         },
         {
             key: "cash_amount",
-            label: getFormattedMessage("cash.label"),
+            label: "Efectivo",
             value: saleTotals?.cash_amount || 0,
             color: "#16a34a",
         },
@@ -51,6 +51,24 @@ const SalesTotalsBar = () => {
             color: "#0284c7",
         },
     ];
+
+    // variant="tiles": tarjetitas grises (Informe de almacén).
+    if (variant === "tiles") {
+        return (
+            <div className="sales-totals-tiles">
+                {stats.map((stat) => (
+                    <div key={stat.key} className="sales-totals-tiles__item">
+                        <small>{stat.key === "count" ? "Ventas" : stat.label}</small>
+                        <strong style={stat.key === "paid_amount" ? { color: "#059669" } : undefined}>
+                            {stat.isCurrency === false
+                                ? Number(stat.value || 0).toLocaleString()
+                                : currencySymbolHandling(allConfigData, currencySymbol, stat.value)}
+                        </strong>
+                    </div>
+                ))}
+            </div>
+        );
+    }
 
     return (
         <div

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { connect } from "react-redux";
-import { Tab, Tabs } from "react-bootstrap";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import {
@@ -13,9 +12,13 @@ import SaleReturnTab from "./SaleReturnTab";
 import SalesTab from "./SalesTab";
 import PurchaseReturnTab from "./PurchaseReturnTab";
 import ExpensesTab from "./ExpensesTab";
+import PurchasesTab from "./PurchasesTab";
 import { fetchWarehouseReport } from "../../../store/action/warehouseReportAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
 import "../report-workspace.scss";
+import "../report-segments.scss";
+
+const ALL_WAREHOUSES = "Todos los almacenes";
 
 const WarehouseReport = (props) => {
     const {
@@ -26,7 +29,7 @@ const WarehouseReport = (props) => {
         allConfigData,
     } = props;
     const [warehouseValue, setWarehouseValue] = useState({
-        label: getFormattedMessage("unit.filter.all.label"),
+        label: ALL_WAREHOUSES,
         value: null,
     });
     const [key, setKey] = useState("sales");
@@ -45,16 +48,26 @@ const WarehouseReport = (props) => {
 
     const array = warehouses;
     const newFirstElement = {
-        attributes: { name: getFormattedMessage("report-all.warehouse.label") },
+        attributes: { name: ALL_WAREHOUSES },
         id: null,
     };
     const newArray = [newFirstElement].concat(array);
-    const selectedWarehouseName = warehouseValue?.label || getFormattedMessage("report-all.warehouse.label");
+    const selectedWarehouseName = warehouseValue?.label || ALL_WAREHOUSES;
+    const count = (value) => Number(value || 0).toLocaleString();
+    // Pestañas propias (no las de react-bootstrap: un estilo global de
+    // .nav-tabs les pisaba el diseño). Cada una con ícono y contador.
+    const sections = [
+        { key: "sales", label: "Ventas", icon: "bi-cart-check", count: warehouseReportData?.sale_count },
+        { key: "purchases", label: "Compras", icon: "bi-bag-check", count: warehouseReportData?.purchase_count },
+        { key: "sales-return", label: "Devoluciones de venta", icon: "bi-arrow-return-left", count: warehouseReportData?.sale_return_count },
+        { key: "purchase-return", label: "Devoluciones de compra", icon: "bi-arrow-return-right", count: warehouseReportData?.purchase_return_count },
+        { key: "expenses", label: "Gastos", icon: "bi-receipt" },
+    ];
     const summaryCards = [
-        { label: "Ventas", value: warehouseReportData?.sale_count, helper: "Operaciones comerciales", icon: "bi-cart-check", tone: "is-blue" },
-        { label: "Compras", value: warehouseReportData?.purchase_count, helper: "Entradas registradas", icon: "bi-bag-check", tone: "is-purple" },
-        { label: "Devoluciones de venta", value: warehouseReportData?.sale_return_count, helper: "Retornos de clientes", icon: "bi-arrow-return-left", tone: "is-amber" },
-        { label: "Devoluciones de compra", value: warehouseReportData?.purchase_return_count, helper: "Retornos a proveedores", icon: "bi-arrow-return-right", tone: "is-green" },
+        { key: "sales", label: "Ventas", value: warehouseReportData?.sale_count, helper: "Operaciones comerciales", icon: "bi-cart-check", tone: "is-blue" },
+        { key: "purchases", label: "Compras", value: warehouseReportData?.purchase_count, helper: "Entradas registradas", icon: "bi-bag-check", tone: "is-purple" },
+        { key: "sales-return", label: "Devoluciones de venta", value: warehouseReportData?.sale_return_count, helper: "Retornos de clientes", icon: "bi-arrow-return-left", tone: "is-amber" },
+        { key: "purchase-return", label: "Devoluciones de compra", value: warehouseReportData?.purchase_return_count, helper: "Retornos a proveedores", icon: "bi-arrow-return-right", tone: "is-green" },
     ];
 
     return (
@@ -82,88 +95,60 @@ const WarehouseReport = (props) => {
                     </div>
                 </header>
 
-                <section className="report-workspace__scope">
-                    <span className="report-workspace__scope-icon"><i className="bi bi-shop" /></span>
-                    <div><small>Alcance actual</small><strong>{selectedWarehouseName}</strong><p>Los indicadores y movimientos se actualizan con esta selección.</p></div>
-                </section>
-
                 <section className="report-workspace__kpis" aria-label="Resumen operativo del almacén">
                     {summaryCards.map((card) => (
-                        <article key={card.label}>
+                        <article
+                            key={card.label}
+                            role="button"
+                            tabIndex={0}
+                            className={key === card.key ? "is-current" : ""}
+                            title={`Ver ${card.label.toLowerCase()}`}
+                            onClick={() => setKey(card.key)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    setKey(card.key);
+                                }
+                            }}
+                        >
                             <span className={`report-workspace-kpi__icon ${card.tone}`}><i className={`bi ${card.icon}`} /></span>
                             <div><small>{card.label}</small><strong>{Number(card.value || 0).toLocaleString()}</strong><p>{card.helper}</p></div>
                         </article>
                     ))}
                 </section>
-
                 <section className="report-workspace__panel report-workspace__panel--tabs">
                     <div className="report-workspace__panel-heading">
-                        <div><span>DETALLE OPERATIVO</span><h2>Movimientos del almacén</h2><p>Cambia de categoría y aplica filtros para revisar cada tipo de operación.</p></div>
-                        <small><i className="bi bi-arrow-repeat" /> La información corresponde a {selectedWarehouseName}.</small>
+                        <div>
+                            <span>DETALLE OPERATIVO</span>
+                            <h2>Movimientos del almacén</h2>
+                            <p><i className="bi bi-shop" /> {selectedWarehouseName}</p>
+                        </div>
                     </div>
-                    <Tabs
-                        defaultActiveKey="sales"
-                        id="warehouse-report-tabs"
-                        onSelect={(k) => setKey(k)}
-                        className="report-workspace__tabs"
-                    >
-                <Tab
-                    eventKey="sales"
-                    title={getFormattedMessage("sales.title")}
-                    tabClassName="report-workspace__tab"
-                >
-                    <div className="w-100 mx-auto">
-                        {key === "sales" && (
-                            <SalesTab
-                                allConfigData={allConfigData}
-                                warehouseValue={warehouseValue}
-                            />
-                        )}
+                    <div className="report-segments" role="tablist" aria-label="Tipo de movimiento">
+                        {sections.map((section) => (
+                            <button
+                                key={section.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={key === section.key}
+                                className={`report-segments__item ${key === section.key ? "is-active" : ""}`}
+                                onClick={() => setKey(section.key)}
+                            >
+                                <i className={`bi ${section.icon}`} aria-hidden="true" />
+                                <span>{section.label}</span>
+                                {section.count !== undefined && (
+                                    <em className="report-segments__count">{count(section.count)}</em>
+                                )}
+                            </button>
+                        ))}
                     </div>
-                </Tab>
-                <Tab
-                    eventKey="sales-return"
-                    title={getFormattedMessage("sales-return.title")}
-                    tabClassName="report-workspace__tab"
-                >
-                    <div className="w-100 mx-auto">
-                        {key === "sales-return" && (
-                            <SaleReturnTab
-                                allConfigData={allConfigData}
-                                warehouseValue={warehouseValue}
-                            />
-                        )}
+                    <div className="report-segments__content" role="tabpanel">
+                        {key === "sales" && <SalesTab totalsVariant="tiles" allConfigData={allConfigData} warehouseValue={warehouseValue} />}
+                        {key === "purchases" && <PurchasesTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
+                        {key === "sales-return" && <SaleReturnTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
+                        {key === "purchase-return" && <PurchaseReturnTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
+                        {key === "expenses" && <ExpensesTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
                     </div>
-                </Tab>
-                <Tab
-                    eventKey="purchase-return"
-                    title={getFormattedMessage("purchases.return.title")}
-                    tabClassName="report-workspace__tab"
-                >
-                    <div className="w-100 mx-auto">
-                        {key === "purchase-return" && (
-                            <PurchaseReturnTab
-                                allConfigData={allConfigData}
-                                warehouseValue={warehouseValue}
-                            />
-                        )}
-                    </div>
-                </Tab>
-                <Tab
-                    eventKey="expenses"
-                    title={getFormattedMessage("expenses.title")}
-                    tabClassName="report-workspace__tab"
-                >
-                    <div className="w-100 mx-auto">
-                        {key === "expenses" && (
-                            <ExpensesTab
-                                allConfigData={allConfigData}
-                                warehouseValue={warehouseValue}
-                            />
-                        )}
-                    </div>
-                </Tab>
-                    </Tabs>
                 </section>
             </main>
         </MasterLayout>

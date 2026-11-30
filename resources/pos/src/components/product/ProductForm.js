@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { connect, useDispatch, useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Form from "react-bootstrap/Form";
 import { InputGroup, Button } from "react-bootstrap-v5";
 import MultipleImage from "./MultipleImage";
@@ -13,17 +13,11 @@ import {
     decimalValidate,
     getFormattedMessage,
     getFormattedOptions,
-    placeholderText,
 } from "../../shared/sharedMethod";
 import taxes from "../../shared/option-lists/taxType.json";
 import barcodes from "../../shared/option-lists/barcode.json";
-import ModelFooter from "../../shared/components/modelFooter";
 import ReactSelect from "../../shared/select/reactSelect";
-import {
-    productTypesOptions,
-    taxMethodOptions,
-    saleStatusOptions,
-} from "../../constants";
+import { saleStatusOptions } from "../../constants";
 import { fetchAllWarehouses } from "../../store/action/warehouseAction";
 import { fetchAllSuppliers } from "../../store/action/supplierAction";
 import dayjs from 'dayjs';
@@ -59,6 +53,124 @@ const normalizeBoolean = (value, fallback = false) => {
     return value === true || value === 1;
 };
 
+const CODE_128 = { label: "Code 128", value: "1" };
+const SINGLE_TYPE = { value: 1, label: "Único" };
+const VARIANT_TYPE = { value: 2, label: "Con variantes" };
+// tax_type 1 = se suma el IVA al precio; 2 = el precio ya lo incluye.
+const TAX_ADDED = { value: 1, label: "No, agregar IVA al precio" };
+const TAX_INCLUDED = { value: 2, label: "Sí, el precio ya incluye IVA" };
+const DEFAULT_TAX = "15";
+const TAX_PRESETS = ["15", "0"];
+
+const FieldLabel = ({ children, required, htmlFor }) => (
+    <label className="form-label" htmlFor={htmlFor}>
+        {children}
+        {required && <span className="required" />}
+    </label>
+);
+
+const FieldError = ({ children }) => (
+    <span className="text-danger d-block fw-400 fs-small mt-2">{children || null}</span>
+);
+
+const formatMoney = (value, currency) => `${currency || "$"} ${Number(value || 0).toFixed(2)}`;
+
+// IVA con botones 15% / 0% / Otro y un interruptor "El precio ya incluye IVA".
+const TaxControl = ({ orderTax, taxType, onOrderTaxChange, onTaxTypeChange, error }) => {
+    const value = orderTax === null || orderTax === undefined ? "" : String(orderTax);
+    const [otherMode, setOtherMode] = useState(() => value !== "" && !TAX_PRESETS.includes(value));
+    const active = otherMode ? "other" : value;
+    const includesTax = Number(taxType?.value) === 2;
+
+    return (
+        <div className="product-tax-control">
+            <FieldLabel>IVA</FieldLabel>
+            <div className="product-tax-control__row">
+                <div className="product-tax-control__options" role="group" aria-label="Porcentaje de IVA">
+                    {TAX_PRESETS.map((preset) => (
+                        <button
+                            type="button"
+                            key={preset}
+                            className={active === preset ? "is-active" : ""}
+                            aria-pressed={active === preset}
+                            onClick={() => {
+                                setOtherMode(false);
+                                onOrderTaxChange(preset);
+                            }}
+                        >
+                            {preset}%
+                        </button>
+                    ))}
+                    <button
+                        type="button"
+                        className={active === "other" ? "is-active" : ""}
+                        aria-pressed={active === "other"}
+                        onClick={() => {
+                            setOtherMode(true);
+                            if (TAX_PRESETS.includes(value)) {
+                                onOrderTaxChange("");
+                            }
+                        }}
+                    >
+                        Otro
+                    </button>
+                </div>
+                {otherMode && (
+                    <InputGroup className="product-tax-control__other">
+                        <input
+                            type="text"
+                            inputMode="decimal"
+                            className="form-control"
+                            aria-label="Otro porcentaje de IVA"
+                            placeholder="Ej. 5"
+                            value={value}
+                            autoFocus
+                            onKeyPress={(event) => decimalValidate(event)}
+                            onChange={(event) => onOrderTaxChange(event.target.value)}
+                        />
+                        <InputGroup.Text>%</InputGroup.Text>
+                    </InputGroup>
+                )}
+                <label className={`product-switch ${includesTax ? "is-on" : ""}`}>
+                    <input
+                        type="checkbox"
+                        checked={includesTax}
+                        onChange={(event) => onTaxTypeChange(event.target.checked ? TAX_INCLUDED : TAX_ADDED)}
+                    />
+                    <span className="product-switch__track" aria-hidden="true"><i /></span>
+                    <span>El precio ya incluye IVA</span>
+                </label>
+            </div>
+            <FieldError>{error}</FieldError>
+        </div>
+    );
+};
+
+// Muestra al momento cuánto es la base, el IVA, lo que paga el cliente y la ganancia.
+const TaxPreview = ({ price, cost, orderTax, taxType, currency }) => {
+    const priceValue = parseFloat(price);
+    if (!(priceValue > 0)) {
+        return <p className="product-tax-preview is-empty">Escribe el precio para ver el IVA y la ganancia.</p>;
+    }
+    const rate = Math.max(parseFloat(orderTax) || 0, 0) / 100;
+    const base = Number(taxType?.value) === 2 ? priceValue / (1 + rate) : priceValue;
+    const tax = base * rate;
+    const costValue = parseFloat(cost);
+    const profit = Number.isFinite(costValue) ? base - costValue : null;
+
+    return (
+        <div className="product-tax-preview">
+            <div><small>Sin IVA</small><strong>{formatMoney(base, currency)}</strong></div>
+            <div><small>IVA</small><strong>{formatMoney(tax, currency)}</strong></div>
+            <div><small>Cliente paga</small><strong>{formatMoney(base + tax, currency)}</strong></div>
+            <div className={profit !== null && profit < 0 ? "is-loss" : "is-profit"}>
+                <small>Ganancia</small>
+                <strong>{profit === null ? "—" : formatMoney(profit, currency)}</strong>
+            </div>
+        </div>
+    );
+};
+
 const ProductForm = (props) => {
     const {
         addProductData,
@@ -91,7 +203,8 @@ const ProductForm = (props) => {
         code: "",
         product_category_id: "",
         brand_id: "",
-        barcode_symbol: "",
+        // Code 128 sirve para casi todo; se cambia en "Más opciones".
+        barcode_symbol: CODE_128,
         product_unit: "",
         sale_unit: "",
         purchase_unit: "",
@@ -103,7 +216,7 @@ const ProductForm = (props) => {
         images: [],
         warehouse_id: "",
         supplier_id: "",
-        product_type: "",
+        product_type: SINGLE_TYPE,
         variation: "",
         variation_type: [],
         status_id: {
@@ -117,8 +230,8 @@ const ProductForm = (props) => {
         product_cost: "",
         product_price: "",
         stock_alert: "",
-        order_tax: "",
-        tax_type: "",
+        order_tax: DEFAULT_TAX,
+        tax_type: TAX_ADDED,
         add_stock: "",
     });
 
@@ -133,12 +246,8 @@ const ProductForm = (props) => {
     const [multipleFiles, setMultipleFiles] = useState([]);
     const [errors, setErrors] = useState({});
     const [catalogDetailsOpen, setCatalogDetailsOpen] = useState(false);
-
-    const scrollToFormSection = (sectionIds) => {
-        const ids = Array.isArray(sectionIds) ? sectionIds : [sectionIds];
-        const section = ids.map((sectionId) => document.getElementById(sectionId)).find(Boolean);
-        section?.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
+    const [moreOpen, setMoreOpen] = useState(false);
+    const isSaving = useSelector((state) => state.isSaving);
 
     useEffect(() => {
         fetchAllBrands();
@@ -271,6 +380,42 @@ const ProductForm = (props) => {
             };
         });
 
+    // Al elegir la unidad del producto, la de venta y la de compra se
+    // llenan solas con esa misma unidad (se pueden cambiar en "Más opciones").
+    useEffect(() => {
+        if (isClearDropdown || !productValue.product_unit?.value || !productUnits?.length) {
+            return;
+        }
+        const baseUnitId = String(productValue.product_unit.value);
+        const units = productUnits.filter(
+            (unit) => unit.attributes?.base_unit === undefined || String(unit.attributes.base_unit) === baseUnitId
+        );
+        if (!units.length) {
+            return;
+        }
+        const baseName = String(productValue.product_unit.label || "").trim().toLowerCase();
+        const unit = units.find((item) => String(item.attributes.name).trim().toLowerCase() === baseName) || units[0];
+        const option = { value: unit.id, label: unit.attributes.name };
+        setProductValue((current) => ({ ...current, sale_unit: option, purchase_unit: option }));
+        setIsClearDropdown(true);
+        setIsDropdown(true);
+    }, [productUnits]);
+
+    // Si falla un campo de "Más opciones", se abre; y se lleva la vista al error.
+    useEffect(() => {
+        if (!Object.keys(errors).length) {
+            return;
+        }
+        if (errors.barcode_symbol || errors.sale_unit || errors.purchase_unit || errors.notes) {
+            setMoreOpen(true);
+        }
+        const timer = setTimeout(() => {
+            const firstError = document.querySelector(".product-form-v2 .text-danger:not(:empty)");
+            firstError?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 60);
+        return () => clearTimeout(timer);
+    }, [errors]);
+
     useEffect(() => {
         if (singleProduct) {
             setProductValue({
@@ -381,34 +526,6 @@ const ProductForm = (props) => {
         }
     };
 
-    const productTypesOptionsObj = getFormattedOptions(productTypesOptions);
-
-    // tax type dropdown functionality
-    const taxTypeFilterOptions = getFormattedOptions(taxMethodOptions);
-
-    const defaultTaxType = singleProduct
-        ? singleProduct[0].tax_type === "1"
-            ? {
-                value: 1,
-                label: getFormattedMessage("tax-type.price-add-iva.label"),
-            }
-            : {
-                value: 2,
-                label: getFormattedMessage("tax-type.price-includes-iva.label"),
-            } || singleProduct[0].tax_type === "2"
-                ? {
-                    value: 2,
-                    label: getFormattedMessage("tax-type.price-includes-iva.label"),
-                }
-                : {
-                    value: 1,
-                    label: getFormattedMessage("tax-type.price-add-iva.label"),
-                }
-        : {
-            value: 1,
-            label: getFormattedMessage("tax-type.price-add-iva.label"),
-        };
-
     const onTaxTypeChange = (obj, variation_type_id) => {
         if (variation_type_id) {
             setVariationTypesData((prev) =>
@@ -471,8 +588,8 @@ const ProductForm = (props) => {
                     product_cost: "",
                     product_price: "",
                     stock_alert: 0,
-                    order_tax: 0,
-                    tax_type: "",
+                    order_tax: DEFAULT_TAX,
+                    tax_type: TAX_ADDED,
                     add_stock: "",
                 }))
             );
@@ -501,8 +618,8 @@ const ProductForm = (props) => {
                         product_cost: "",
                         product_price: "",
                         stock_alert: 0,
-                        order_tax: 0,
-                        tax_type: "",
+                        order_tax: DEFAULT_TAX,
+                        tax_type: TAX_ADDED,
                         add_stock: "",
                     },
                 ]);
@@ -529,12 +646,6 @@ const ProductForm = (props) => {
     };
 
     const statusFilterOptions = getFormattedOptions(saleStatusOptions);
-    const statusDefaultValue = statusFilterOptions.map((option) => {
-        return {
-            value: option.id,
-            label: option.name,
-        };
-    });
 
     const validateVariationTypesData = () => {
         let invalid = true;
@@ -996,6 +1107,24 @@ const ProductForm = (props) => {
         }));
     };
 
+    const currency = frontSetting?.value?.currency_symbol;
+    const isCreate = !singleProduct;
+    const productType = productValue.product_type?.value;
+    const isSingleType = isCreate && productType === 1;
+    const isVariantType = isCreate && productType === 2;
+    const basePresentation = managePresentations ? presentations.find((p) => p.is_base_unit) : null;
+    const previewPrice = basePresentation ? basePresentation.price : singleProductTypeData.product_price;
+    const previewCost = basePresentation ? basePresentation.cost || singleProductTypeData.product_cost : singleProductTypeData.product_cost;
+    const saveDisabled = (singleProduct ? disabled : !productValue.name) || isSaving;
+
+    const onSingleTaxChange = (value) => {
+        setSingleProductTypeData((prev) => ({ ...prev, order_tax: value }));
+        setErrors({});
+    };
+
+    const onVariantTaxChange = (value, variationTypeId) =>
+        onChangeVariationTypesData({ target: { name: "order_tax", value } }, variationTypeId);
+
     return (
         <div className="sale-form-v2 product-form-v2">
             <div className="product-form-shell">
@@ -1003,120 +1132,71 @@ const ProductForm = (props) => {
                     <div>
                         <span className="sale-form-eyebrow">Catálogo</span>
                         <h1>{singleProduct ? "Editar producto" : "Nuevo producto"}</h1>
-                        <p>Configura la información comercial, inventario, precios y presentación del producto.</p>
+                        <p>Lo marcado con * es obligatorio; lo demás puedes dejarlo como está.</p>
                     </div>
                     <div className="sale-form-heading-status">
                         <span className="sale-status-dot" />
                         {singleProduct ? "Edición en curso" : "Borrador"}
                     </div>
                 </div>
-                <nav className="product-form-index" aria-label="Secciones del producto">
-                    <button type="button" onClick={() => scrollToFormSection("product-section-basic")}>
-                        <span><i className="bi bi-box-seam" /></span>
-                        <div><small>01</small><strong>Información</strong></div>
-                    </button>
-                    <button type="button" onClick={() => scrollToFormSection("product-section-media")}>
-                        <span><i className="bi bi-images" /></span>
-                        <div><small>02</small><strong>Imágenes</strong></div>
-                    </button>
-                    <button type="button" onClick={() => scrollToFormSection(["product-section-commerce", "product-section-stock"])}>
-                        <span><i className="bi bi-tags" /></span>
-                        <div><small>03</small><strong>Venta e inventario</strong></div>
-                    </button>
-                    <button type="button" onClick={() => scrollToFormSection("product-section-catalog")}>
-                        <span><i className="bi bi-globe2" /></span>
-                        <div><small>04</small><strong>Catálogo virtual</strong></div>
-                    </button>
-                </nav>
                 <Form className="product-form-content">
                     <div className="row g-4 product-form-grid">
-                        <div className="col-xl-8">
-                            <section className="sale-panel product-basic-panel" id="product-section-basic">
+                        <div className="col-xl-8 product-form-main">
+                            <section className="sale-panel product-basic-panel">
                                 <div className="sale-panel-heading">
                                     <div className="sale-panel-icon"><i className="bi bi-box-seam" /></div>
-                                    <div><h2>Información del producto</h2><p>Datos principales utilizados en catálogo, búsquedas y comprobantes.</p></div>
+                                    <div><h2>Datos básicos</h2></div>
                                 </div>
-                                <div className="row">
-                                    <div className="col-md-6 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "globally.input.name.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <span className="required" />
+                                <div className="row product-fields">
+                                    <div className="col-md-7">
+                                        <FieldLabel htmlFor="product-name" required>Nombre</FieldLabel>
                                         <input
+                                            id="product-name"
                                             type="text"
                                             name="name"
                                             value={productValue.name}
-                                            placeholder={placeholderText(
-                                                "globally.input.name.placeholder.label"
-                                            )}
+                                            placeholder="Ej. Camiseta deportiva azul"
                                             className="form-control"
                                             autoFocus={true}
                                             onChange={(e) => onChangeInput(e)}
                                         />
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors["name"]
-                                                ? errors["name"]
-                                                : null}
-                                        </span>
+                                        <FieldError>{errors["name"]}</FieldError>
                                     </div>
-                                    <div className="col-md-6 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage("product.input.code.label")}:{" "}
-                                            <span className="required" />
-                                        </label>
+                                    <div className="col-md-5">
+                                        <FieldLabel htmlFor="product-code" required>Código</FieldLabel>
                                         <InputGroup className="flex-nowrap dropdown-side-btn">
                                             <input
+                                                id="product-code"
                                                 type="text"
                                                 name="code"
                                                 className="form-control position-relative"
-                                                placeholder={placeholderText(
-                                                    "product.input.code.placeholder.label"
-                                                )}
+                                                placeholder="Escribe o genera uno"
                                                 onChange={(e) => onChangeInput(e)}
                                                 value={productValue.code}
                                             />
-                                            <Button
-                                                onClick={generateRandomCode}
-                                            >
+                                            <Button onClick={generateRandomCode} title="Generar código" aria-label="Generar código">
                                                 <FontAwesomeIcon icon={faBarcode} />
                                             </Button>
                                         </InputGroup>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors["code"] ? errors["code"] : null}
-                                        </span>
+                                        <FieldError>{errors["code"]}</FieldError>
                                     </div>
-                                    <div className="col-md-6 mb-3">
+                                    <div className="col-md-6">
+                                        <FieldLabel required>Categoría</FieldLabel>
                                         <ReactSelect
-                                            title={getFormattedMessage(
-                                                "product.input.product-category.label"
-                                            )}
-                                            placeholder={placeholderText(
-                                                "product.input.product-category.placeholder.label"
-                                            )}
-                                            defaultValue={
-                                                selectedProductCategory
-                                            }
-                                            value={
-                                                productValue.product_category_id
-                                            }
+                                            isRequired
+                                            placeholder="Elige una categoría"
+                                            defaultValue={selectedProductCategory}
+                                            value={productValue.product_category_id}
                                             data={productCategories}
                                             onChange={onProductCategoryChange}
-                                            errors={
-                                                errors["product_category_id"]
-                                            }
+                                            errors={errors["product_category_id"]}
                                         />
                                     </div>
-                                    <div className="col-md-6 mb-3">
+                                    <div className="col-md-6">
+                                        <FieldLabel required>Marca</FieldLabel>
                                         <ReactSelect
-                                            title={getFormattedMessage(
-                                                "product.input.brand.label"
-                                            )}
-                                            placeholder={placeholderText(
-                                                "product.input.brand.placeholder.label"
-                                            )}
+                                            isRequired
+                                            placeholder="Elige una marca"
                                             defaultValue={selectedBrand}
                                             errors={errors["brand_id"]}
                                             data={brands}
@@ -1124,880 +1204,237 @@ const ProductForm = (props) => {
                                             value={productValue.brand_id}
                                         />
                                     </div>
-                                    <div className="col-md-6 mb-3">
-                                        <ReactSelect
-                                            title={getFormattedMessage(
-                                                "product.input.barcode-symbology.label"
-                                            )}
-                                            placeholder={placeholderText(
-                                                "product.input.barcode-symbology.placeholder.label"
-                                            )}
-                                            defaultValue={selectedBarcode}
-                                            errors={errors["barcode_symbol"]}
-                                            data={barcodes}
-                                            onChange={onBarcodeChange}
-                                            value={productValue.barcode_symbol}
-                                        />
-                                    </div>
-                                    <div className="col-md-6 mb-3">
+                                    <div className="col-md-6">
+                                        <FieldLabel required>Unidad</FieldLabel>
                                         <InputGroup className="flex-nowrap dropdown-side-btn">
                                             <ReactSelect
+                                                isRequired
                                                 className="position-relative"
-                                                title={getFormattedMessage(
-                                                    "product.input.product-unit.label"
-                                                )}
-                                                placeholder={placeholderText(
-                                                    "product.input.product-unit.placeholder.label"
-                                                )}
-                                                defaultValue={
-                                                    productValue.product_unit
-                                                }
-                                                value={
-                                                    productValue.product_unit
-                                                }
+                                                placeholder="Ej. Unidad, Kilo, Litro"
+                                                defaultValue={productValue.product_unit}
+                                                value={productValue.product_unit}
                                                 data={baseUnits}
                                                 errors={errors["product_unit"]}
-                                                onChange={
-                                                    handleProductUnitChange
-                                                }
+                                                onChange={handleProductUnitChange}
                                             />
                                             <Button
-                                                onClick={() =>
-                                                    showUnitModel(true)
-                                                }
+                                                onClick={() => showUnitModel(true)}
                                                 className="position-absolute model-dtn"
+                                                title="Nueva unidad"
+                                                aria-label="Nueva unidad"
                                             >
-                                                <FontAwesomeIcon
-                                                    icon={faPlus}
-                                                />
+                                                <FontAwesomeIcon icon={faPlus} />
                                             </Button>
                                         </InputGroup>
                                     </div>
-                                    <div className="col-md-6 mb-3">
-                                        <ReactSelect
-                                            className="position-relative"
-                                            title={getFormattedMessage(
-                                                "product.input.sale-unit.label"
+                                    {isCreate && (
+                                        <div className="col-md-6">
+                                            <FieldLabel>Tipo de producto</FieldLabel>
+                                            <div className="product-type-toggle" role="group" aria-label="Tipo de producto">
+                                                {[SINGLE_TYPE, VARIANT_TYPE].map((type) => (
+                                                    <button
+                                                        type="button"
+                                                        key={type.value}
+                                                        className={productType === type.value ? "is-active" : ""}
+                                                        aria-pressed={productType === type.value}
+                                                        onClick={() => onProductTypeChange(type)}
+                                                    >
+                                                        <i className={`bi ${type.value === 1 ? "bi-box" : "bi-layers"}`} />
+                                                        {type.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <FieldError>{errors["product_type"]}</FieldError>
+                                        </div>
+                                    )}
+                                    {isVariantType && (
+                                        <>
+                                            <div className="col-md-6">
+                                                <FieldLabel required>Variación</FieldLabel>
+                                                <ReactSelect
+                                                    isRequired
+                                                    placeholder="Ej. Talla, Color"
+                                                    value={productValue.variation}
+                                                    multiLanguageOption={variationsOptions}
+                                                    onChange={onVariationChange}
+                                                    errors={errors["variation"]}
+                                                />
+                                            </div>
+                                            {typeof productValue.variation !== "string" && (
+                                                <div className="col-md-6">
+                                                    <FieldLabel required>Opciones de la variación</FieldLabel>
+                                                    <ReactMultiSelect
+                                                        isRequired
+                                                        placeholder="Elige una o varias"
+                                                        value={productValue.variation_type}
+                                                        option={variationTypesOptions}
+                                                        onChange={onVariationTypesChange}
+                                                        errors={errors["variation_type"]}
+                                                    />
+                                                </div>
                                             )}
-                                            placeholder={placeholderText(
-                                                "product.input.sale-unit.placeholder.label"
-                                            )}
-                                            value={
-                                                isClearDropdown === false
-                                                    ? ""
-                                                    : productValue.sale_unit
-                                            }
-                                            data={saleUnitOption}
-                                            errors={errors["sale_unit"]}
-                                            onChange={handleSaleUnitChange}
-                                        />
-                                    </div>
-                                    <div className="col-md-6 mb-3">
-                                        <ReactSelect
-                                            className="position-relative"
-                                            title={getFormattedMessage(
-                                                "product.input.purchase-unit.label"
-                                            )}
-                                            placeholder={placeholderText(
-                                                "product.input.purchase-unit.placeholder.label"
-                                            )}
-                                            value={
-                                                isDropdown === false
-                                                    ? ""
-                                                    : productValue.purchase_unit
-                                            }
-                                            data={saleUnitOption}
-                                            errors={errors["purchase_unit"]}
-                                            onChange={handlePurchaseUnitChange}
-                                        />
-                                    </div>
+                                        </>
+                                    )}
                                     <div className="col-12">
-                                        <details className="product-advanced-details">
+                                        <details
+                                            className="product-advanced-details"
+                                            open={moreOpen}
+                                            onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+                                        >
                                             <summary>
-                                                <span className="product-advanced-details__icon"><i className="bi bi-sliders" /></span>
-                                                <span><strong>Opciones adicionales</strong><small>Límite por venta y notas internas del producto.</small></span>
+                                                <span>
+                                                    <strong>Más opciones</strong>
+                                                    <small>Código de barras, unidades de venta y compra, límite y notas</small>
+                                                </span>
                                                 <i className="bi bi-chevron-down product-advanced-details__chevron" />
                                             </summary>
-                                            <div className="row product-advanced-details__body">
-                                                <div className="col-md-5 mb-3">
-                                                    <label className="form-label">
-                                                        {getFormattedMessage("product.input.quantity-limitation.label")}: {" "}
-                                                    </label>
+                                            <div className="row product-fields product-advanced-details__body">
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Código de barras</FieldLabel>
+                                                    <ReactSelect
+                                                        isRequired
+                                                        placeholder="Elige el formato"
+                                                        defaultValue={selectedBarcode}
+                                                        errors={errors["barcode_symbol"]}
+                                                        data={barcodes}
+                                                        onChange={onBarcodeChange}
+                                                        value={productValue.barcode_symbol}
+                                                    />
+                                                </div>
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Unidad de venta</FieldLabel>
+                                                    <ReactSelect
+                                                        isRequired
+                                                        className="position-relative"
+                                                        placeholder="Igual a la unidad"
+                                                        value={isClearDropdown === false ? "" : productValue.sale_unit}
+                                                        data={saleUnitOption}
+                                                        errors={errors["sale_unit"]}
+                                                        onChange={handleSaleUnitChange}
+                                                    />
+                                                </div>
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Unidad de compra</FieldLabel>
+                                                    <ReactSelect
+                                                        isRequired
+                                                        className="position-relative"
+                                                        placeholder="Igual a la unidad"
+                                                        value={isDropdown === false ? "" : productValue.purchase_unit}
+                                                        data={saleUnitOption}
+                                                        errors={errors["purchase_unit"]}
+                                                        onChange={handlePurchaseUnitChange}
+                                                    />
+                                                </div>
+                                                <div className="col-md-4">
+                                                    <FieldLabel htmlFor="product-limit">Límite por venta</FieldLabel>
                                                     <input
+                                                        id="product-limit"
                                                         type="number"
                                                         name="sale_quantity_limit"
                                                         className="form-control"
-                                                        placeholder={placeholderText("product.input.quantity-limitation.placeholder")}
+                                                        placeholder="Sin límite"
                                                         onKeyPress={(event) => decimalValidate(event)}
                                                         onChange={(e) => onChangeInput(e)}
                                                         value={productValue.sale_quantity_limit}
                                                         min={1}
                                                     />
-                                                    <span className="text-danger d-block fw-400 fs-small mt-2">
-                                                        {errors["stock_alert"] ? errors["stock_alert"] : null}
-                                                    </span>
                                                 </div>
-                                                <div className="col-md-7 mb-3">
-                                                    <label className="form-label">
-                                                        {getFormattedMessage("globally.input.notes.label")}: {" "}
-                                                    </label>
+                                                <div className="col-md-8">
+                                                    <FieldLabel htmlFor="product-notes">Notas</FieldLabel>
                                                     <textarea
+                                                        id="product-notes"
                                                         className="form-control"
                                                         name="notes"
                                                         rows={2}
-                                                        placeholder={placeholderText("globally.input.notes.placeholder.label")}
+                                                        placeholder="Solo para uso interno"
                                                         onChange={(e) => onChangeInput(e)}
                                                         value={productValue.notes ? productValue.notes === "null" ? "" : productValue.notes : ""}
                                                     />
-                                                    <span className="text-danger d-block fw-400 fs-small mt-2">
-                                                        {errors["notes"] ? errors["notes"] : null}
-                                                    </span>
+                                                    <FieldError>{errors["notes"]}</FieldError>
                                                 </div>
                                             </div>
                                         </details>
                                     </div>
                                 </div>
                             </section>
-                        </div>
-                        <div className="col-xl-4">
-                            <section className="sale-panel product-images-panel" id="product-section-media">
-                                <div className="sale-panel-heading">
-                                    <div className="sale-panel-icon"><i className="bi bi-images" /></div>
-                                    <div><h2>Imágenes</h2><p>Agrega fotografías claras para identificar el producto.</p></div>
-                                </div>
-                                <label className="form-label">
-                                    {getFormattedMessage(
-                                        "product.input.multiple-image.label"
-                                    )}
-                                    :{" "}
-                                </label>
-                                <MultipleImage
-                                    product={singleProduct}
-                                    fetchFiles={onChangeFiles}
-                                    transferImage={transferImage}
-                                />
-                            </section>
-                            <section className={`sale-panel product-catalog-panel ${catalogDetailsOpen ? "is-expanded" : ""}`} id="product-section-catalog">
-                                <div className="sale-panel-heading product-catalog-heading">
-                                    <div className="sale-panel-icon"><i className="bi bi-globe2" /></div>
-                                    <div><h2>Catálogo virtual</h2><p>{productValue.catalog_visible ? "Visible para tus clientes" : "Oculto del catálogo público"}</p></div>
-                                    <span className={`product-catalog-status ${productValue.catalog_visible ? "is-live" : ""}`}>
-                                        <i className="bi bi-circle-fill" /> {productValue.catalog_visible ? "Publicado" : "Oculto"}
-                                    </span>
-                                </div>
-                                <label className={`product-catalog-publish ${productValue.catalog_visible ? "is-active" : ""}`}>
-                                    <input
-                                        type="checkbox"
-                                        checked={Boolean(productValue.catalog_visible)}
-                                        onChange={(event) => setProductValue((current) => ({ ...current, catalog_visible: event.target.checked }))}
-                                    />
-                                    <span><strong>Mostrar en el catálogo</strong><small>Permite encontrarlo y agregarlo al carrito.</small></span>
-                                    <span className="product-catalog-switch" aria-hidden="true"><i /></span>
-                                </label>
-                                <button className="product-catalog-expand" type="button" onClick={() => setCatalogDetailsOpen((open) => !open)} aria-expanded={catalogDetailsOpen}>
-                                    <span><i className="bi bi-magic" /> Personalizar cómo se presenta</span>
-                                    <i className={`bi bi-chevron-${catalogDetailsOpen ? "up" : "down"}`} />
-                                </button>
-                                {catalogDetailsOpen && (
-                                    <div className="product-catalog-details">
-                                        <label className={`product-catalog-toggle ${productValue.catalog_featured ? "is-featured" : ""}`}>
-                                            <input
-                                                type="checkbox"
-                                                checked={Boolean(productValue.catalog_featured)}
-                                                onChange={(event) => setProductValue((current) => ({ ...current, catalog_featured: event.target.checked }))}
-                                            />
-                                            <span className="product-catalog-toggle__icon"><i className="bi bi-star" /></span>
-                                            <span><strong>Producto destacado</strong><small>Aparecerá primero y tendrá una insignia especial.</small></span>
-                                        </label>
-                                        <label className="form-label mt-3">Descripción para el catálogo</label>
-                                        <textarea
-                                            className="form-control"
-                                            rows={3}
-                                            maxLength={1000}
-                                            value={productValue.catalog_description || ""}
-                                            onChange={(event) => setProductValue((current) => ({ ...current, catalog_description: event.target.value }))}
-                                            placeholder="Texto comercial breve para tus clientes..."
-                                        />
-                                        <div className="product-catalog-description-meta">
-                                            <small>Vacío: se utilizarán las notas generales.</small>
-                                            <small>{(productValue.catalog_description || "").length}/1000</small>
-                                        </div>
-                                    </div>
-                                )}
-                            </section>
-                            {singleProduct ? (
-                                ""
-                            ) : (
-                                <section className="sale-panel product-stock-panel" id="product-section-stock">
-                                    <div className="sale-panel-heading">
-                                        <div className="sale-panel-icon"><i className="bi bi-building-add" /></div>
-                                        <div><h2>{getFormattedMessage("add-stock.title")}</h2><p>Define dónde ingresará el inventario inicial.</p></div>
-                                    </div>
-                                    <div className="col-md-12 mb-3">
-                                        <ReactSelect
-                                            data={warehouses}
-                                            onChange={onWarehouseChange}
-                                            defaultValue={
-                                                productValue.warehouse_id
-                                            }
-                                            title={getFormattedMessage(
-                                                "warehouse.title"
-                                            )}
-                                            errors={errors["warehouse_id"]}
-                                            placeholder={placeholderText(
-                                                "purchase.select.warehouse.placeholder.label"
-                                            )}
-                                        />
-                                    </div>
-                                    <div className="col-md-12 mb-3">
-                                        <ReactSelect
-                                            data={suppliers}
-                                            onChange={onSupplierChange}
-                                            defaultValue={
-                                                productValue.supplier_id
-                                            }
-                                            title={getFormattedMessage(
-                                                "supplier.title"
-                                            )}
-                                            errors={errors["supplier_id"]}
-                                            placeholder={placeholderText(
-                                                "purchase.select.supplier.placeholder.label"
-                                            )}
-                                        />
-                                    </div>
 
-                                    <div className="col-md-12 mb-3">
-                                        <ReactSelect
-                                            multiLanguageOption={
-                                                statusFilterOptions
-                                            }
-                                            onChange={onStatusChange}
-                                            name="status"
-                                            title={getFormattedMessage(
-                                                "purchase.select.status.label"
-                                            )}
-                                            value={productValue.status_id}
-                                            errors={errors["status_id"]}
-                                            defaultValue={statusDefaultValue[0]}
-                                            placeholder={getFormattedMessage(
-                                                "purchase.select.status.label"
-                                            )}
-                                        />
+                            {isSingleType && (
+                                <section className="sale-panel product-pricing-panel">
+                                    <div className="sale-panel-heading">
+                                        <div className="sale-panel-icon"><i className="bi bi-tags" /></div>
+                                        <div><h2>Precio e IVA</h2></div>
+                                    </div>
+                                    <div className="row product-fields">
+                                        {!managePresentations ? (
+                                            <>
+                                                <div className="col-md-6">
+                                                    <FieldLabel htmlFor="product-cost" required>Costo</FieldLabel>
+                                                    <InputGroup>
+                                                        <input
+                                                            id="product-cost"
+                                                            type="text"
+                                                            inputMode="decimal"
+                                                            name="product_cost"
+                                                            className="form-control"
+                                                            placeholder="0.00"
+                                                            onKeyPress={(event) => decimalValidate(event)}
+                                                            onChange={(e) => onSingleProductDataChange(e)}
+                                                            value={singleProductTypeData.product_cost}
+                                                        />
+                                                        <InputGroup.Text>{currency}</InputGroup.Text>
+                                                    </InputGroup>
+                                                    <FieldError>{errors["product_cost"]}</FieldError>
+                                                </div>
+                                                <div className="col-md-6">
+                                                    <FieldLabel htmlFor="product-price" required>Precio de venta</FieldLabel>
+                                                    <InputGroup>
+                                                        <input
+                                                            id="product-price"
+                                                            type="text"
+                                                            inputMode="decimal"
+                                                            name="product_price"
+                                                            className="form-control"
+                                                            placeholder="0.00"
+                                                            onKeyPress={(event) => decimalValidate(event)}
+                                                            onChange={(e) => onSingleProductDataChange(e)}
+                                                            value={singleProductTypeData.product_price}
+                                                        />
+                                                        <InputGroup.Text>{currency}</InputGroup.Text>
+                                                    </InputGroup>
+                                                    <FieldError>{errors["product_price"]}</FieldError>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div className="col-12">
+                                                <p className="product-form-note">
+                                                    <i className="bi bi-info-circle" /> El costo y el precio salen de la presentación "Unidad" (más abajo).
+                                                </p>
+                                                <FieldError>{errors["product_cost"]}</FieldError>
+                                            </div>
+                                        )}
+                                        <div className="col-12">
+                                            <TaxControl
+                                                orderTax={singleProductTypeData.order_tax}
+                                                taxType={singleProductTypeData.tax_type}
+                                                onOrderTaxChange={onSingleTaxChange}
+                                                onTaxTypeChange={(type) => onTaxTypeChange(type)}
+                                                error={errors["order_tax"] || errors["tax_type"]}
+                                            />
+                                        </div>
+                                        <div className="col-12">
+                                            <TaxPreview
+                                                price={previewPrice}
+                                                cost={previewCost}
+                                                orderTax={singleProductTypeData.order_tax}
+                                                taxType={singleProductTypeData.tax_type}
+                                                currency={currency}
+                                            />
+                                        </div>
                                     </div>
                                 </section>
                             )}
-                        </div>
-                        {!singleProduct && (
-                            <div className="row sale-panel product-options-panel" id="product-section-commerce">
-                                <div className="col-12 product-section-heading">
-                                    <div className="sale-panel-icon"><i className="bi bi-diagram-3" /></div>
-                                    <div><h2>Tipo y configuración</h2><p>Indica si es un producto simple o si utiliza variantes.</p></div>
-                                </div>
-                                <div className="col-md-4 mb-3">
-                                    {!singleProduct ?
-                                        <ReactSelect
-                                            title={getFormattedMessage(
-                                                "product.type.label"
-                                            )}
-                                            multiLanguageOption={productTypesOptionsObj}
-                                            onChange={onProductTypeChange}
-                                            value={
-                                                productValue.product_type
-                                            }
-                                            errors={errors["product_type"]}
-                                            placeholder={placeholderText(
-                                                "product.type.placeholder.label"
-                                            )}
-                                        />
-                                        : (
-                                            <>
-                                                <label className="form-label">
-                                                    {getFormattedMessage(
-                                                        "product.type.label"
-                                                    )}
-                                                </label>
-                                                <input type="text" className="form-control" value={productValue.product_type.label} disabled />
-                                            </>
-                                        )
-                                    }
-                                </div>
-                                {typeof productValue.product_type !== "string" &&
-                                    productValue.product_type?.value === 2 && (!singleProduct ?
-                                        (
-                                            <div className="col-md-4 mb-3">
-                                                <ReactSelect
-                                                    title={getFormattedMessage(
-                                                        "variations.title"
-                                                    )}
-                                                    value={productValue.variation}
-                                                    multiLanguageOption={
-                                                        variationsOptions
-                                                    }
-                                                    onChange={onVariationChange}
-                                                    errors={errors["variation"]}
-                                                />
-                                            </div>
-                                        ) : (
-                                            <div className="col-md-4 mb-3">
-                                                <label className="form-label">
-                                                    {getFormattedMessage(
-                                                        "variations.title"
-                                                    )}
-                                                </label>
-                                                <input type="text" className="form-control" value={productValue.variation.label} disabled />
-                                            </div>
-                                        ))}
-                                {typeof productValue.product_type !== "string" &&
-                                    productValue.product_type?.value === 2 &&
-                                    typeof productValue.variation !== "string" && (
-                                        <div className="col-md-4 mb-3">
-                                            <ReactMultiSelect
-                                                title={getFormattedMessage(
-                                                    "variation.variation_types"
-                                                )}
-                                                value={productValue.variation_type}
-                                                option={variationTypesOptions}
-                                                onChange={onVariationTypesChange}
-                                                errors={errors["variation_type"]}
-                                            />
-                                        </div>
-                                    )}
-                            </div>
-                        )}
-                        {typeof productValue.product_type !== "string" && !singleProduct &&
-                            productValue.product_type?.value === 1 ? (
-                            <div className="row sale-panel product-pricing-panel">
-                                <div className="col-12 product-section-heading">
-                                    <div className="sale-panel-icon"><i className="bi bi-tags" /></div>
-                                    <div><h2>Precio, impuestos e inventario</h2><p>Configura los valores comerciales y la cantidad inicial.</p></div>
-                                </div>
-                                {!managePresentations ? (
-                                    <>
-                                        <div className="col-md-3 mb-3">
-                                            <label className="form-label">
-                                                {getFormattedMessage(
-                                                    "product.input.product-cost.label"
-                                                )}
-                                                :{" "}
-                                            </label>
-                                            <span className="required" />
-                                            <InputGroup>
-                                                <input
-                                                    type="text"
-                                                    name="product_cost"
-                                                    min={0}
-                                                    className="form-control"
-                                                    placeholder={placeholderText(
-                                                        "product.input.product-cost.placeholder.label"
-                                                    )}
-                                                    onKeyPress={(event) =>
-                                                        decimalValidate(event)
-                                                    }
-                                                    onChange={(e) =>
-                                                        onSingleProductDataChange(e)
-                                                    }
-                                                    value={
-                                                        singleProductTypeData.product_cost
-                                                    }
-                                                />
-                                                <InputGroup.Text>
-                                                    {frontSetting.value &&
-                                                        frontSetting.value
-                                                            .currency_symbol}
-                                                </InputGroup.Text>
-                                            </InputGroup>
-                                            <span className="text-danger d-block fw-400 fs-small mt-2">
-                                                {errors["product_cost"]
-                                                    ? errors["product_cost"]
-                                                    : null}
-                                            </span>
-                                        </div>
-                                        <div className="col-md-3 mb-3">
-                                            <label className="form-label">
-                                                {getFormattedMessage(
-                                                    "product.input.product-price.label"
-                                                )}
-                                                :{" "}
-                                            </label>
-                                            <span className="required" />
-                                            <InputGroup>
-                                                <input
-                                                    type="text"
-                                                    name="product_price"
-                                                    min={0}
-                                                    className="form-control"
-                                                    placeholder={placeholderText(
-                                                        "product.input.product-price.placeholder.label"
-                                                    )}
-                                                    onKeyPress={(event) =>
-                                                        decimalValidate(event)
-                                                    }
-                                                    onChange={(e) =>
-                                                        onSingleProductDataChange(e)
-                                                    }
-                                                    value={
-                                                        singleProductTypeData.product_price
-                                                    }
-                                                />
-                                                <InputGroup.Text>
-                                                    {frontSetting.value &&
-                                                        frontSetting.value
-                                                            .currency_symbol}
-                                                </InputGroup.Text>
-                                            </InputGroup>
-                                            <span className="text-danger d-block fw-400 fs-small mt-2">
-                                                {errors["product_price"]
-                                                    ? errors["product_price"]
-                                                    : null}
-                                            </span>
-                                        </div>
-                                    </>
-                                ) : (
-                                    <div className="col-md-6 mb-3">
-                                        <div
-                                            className="rounded p-3"
-                                            style={{
-                                                background: "#eff6ff",
-                                                border: "1px solid #bfdbfe",
-                                                fontSize: 13,
-                                                color: "#1e40af",
-                                            }}
-                                        >
-                                            El costo y precio de este producto se toman de la
-                                            presentación "Unidad" (más abajo) -- no hace falta
-                                            cargarlos por separado acá.
-                                        </div>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors["product_cost"]
-                                                ? errors["product_cost"]
-                                                : null}
-                                        </span>
-                                    </div>
-                                )}
-                                <div className="col-md-3 mb-3">
-                                    <label className="form-label">
-                                        {getFormattedMessage(
-                                            "product.input.stock-alert.label"
-                                        )}
-                                        :{" "}
-                                    </label>
-                                    <input
-                                        type="number"
-                                        name="stock_alert"
-                                        className="form-control"
-                                        placeholder={placeholderText(
-                                            "product.input.stock-alert.placeholder.label"
-                                        )}
-                                        onKeyPress={(event) =>
-                                            decimalValidate(event)
-                                        }
-                                        onChange={(e) =>
-                                            onSingleProductDataChange(e)
-                                        }
-                                        value={
-                                            singleProductTypeData.stock_alert
-                                        }
-                                        min={0}
-                                    />
-                                </div>
-                                <div className="col-md-3 mb-3">
-                                    <label className="form-label">
-                                        {getFormattedMessage(
-                                            "product.input.order-tax.label"
-                                        )}
-                                        :{" "}
-                                    </label>
-                                    <InputGroup>
-                                        <input
-                                            type="text"
-                                            name="order_tax"
-                                            className="form-control"
-                                            placeholder={placeholderText(
-                                                "product.input.order-tax.placeholder.label"
-                                            )}
-                                            onKeyPress={(event) =>
-                                                decimalValidate(event)
-                                            }
-                                            onChange={(e) =>
-                                                onSingleProductDataChange(e)
-                                            }
-                                            min={0}
-                                            pattern="[0-9]*"
-                                            value={
-                                                singleProductTypeData.order_tax
-                                            }
-                                        />
-                                        <InputGroup.Text>%</InputGroup.Text>
-                                    </InputGroup>
-                                    <div className="form-text">
-                                        Porcentaje de IVA que aplica a este producto (ej: 15 para 15%, 0 si no aplica).
-                                    </div>
-                                    <span className="text-danger d-block fw-400 fs-small mt-2">
-                                        {errors["order_tax"]
-                                            ? errors["order_tax"]
-                                            : null}
-                                    </span>
-                                </div>
-                                <div className="col-md-3 mb-3">
-                                    <ReactSelect
-                                        title={getFormattedMessage(
-                                            "product.input.price-includes-iva.label"
-                                        )}
-                                        multiLanguageOption={
-                                            taxTypeFilterOptions
-                                        }
-                                        value={singleProductTypeData.tax_type}
-                                        onChange={(data) =>
-                                            onTaxTypeChange(data)
-                                        }
-                                        errors={errors["tax_type"]}
-                                        defaultValue={defaultTaxType}
-                                        placeholder={placeholderText(
-                                            "product.input.price-includes-iva.placeholder"
-                                        )}
-                                    />
-                                    <details className="product-tax-help">
-                                        <summary><i className="bi bi-info-circle" /> ¿Cómo se aplicará el IVA?</summary>
-                                        <div>
-                                            <p><strong>No, agregar IVA:</strong> el valor indicado es el precio antes de IVA y el sistema lo sumará al cobrar.</p>
-                                            <p><strong>Sí, ya incluye IVA:</strong> el valor indicado es el precio final; el sistema separará la base y el IVA.</p>
-                                            <small>Esta elección afecta el cálculo de la factura electrónica.</small>
-                                        </div>
-                                    </details>
-                                </div>
-                                {!singleProduct &&
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product-quantity.add.title"
-                                            )}
-                                            :
-                                        </label>
-                                        <span className="required" />
-                                        <input
-                                            type="number"
-                                            name="add_stock"
-                                            className="form-control"
-                                            placeholder={placeholderText(
-                                                "product-quantity.add.title"
-                                            )}
-                                            onKeyPress={(event) =>
-                                                decimalValidate(event)
-                                            }
-                                            onChange={(e) =>
-                                                onSingleProductDataChange(e)
-                                            }
-                                            value={singleProductTypeData.add_stock}
-                                            min={1}
-                                        />
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors["add_stock"]
-                                                ? errors["add_stock"]
-                                                : null}
-                                        </span>
-                                    </div>
-                                }
-                            </div>
-                        ) : (
-                            productValue.product_type?.value === 2 &&
-                            typeof productValue.variation !== "string" &&
-                            typeof productValue.variation_type !== "string" &&
-                            variationTypesData?.map((variation) => (
-                                <div
-                                    className="row sale-panel product-variant-panel"
-                                    key={variation.variation_type_id}
-                                >
-                                    <div className="col-12 product-section-heading">
-                                        <div className="sale-panel-icon"><i className="bi bi-layers" /></div>
-                                        <div><h2>{variation.variation_type}</h2><p>Precio, código, impuestos y stock de esta variante.</p></div>
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "variation.type.title"
-                                            )}
-                                            :
-                                        </label>
-                                        <input
-                                            type="text"
-                                            name="variation_type"
-                                            className="form-control"
-                                            value={variation.variation_type}
-                                            disabled
-                                            readOnly
-                                        />
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product.input.variation-code.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <span className="required" />
-                                        <InputGroup className="flex-nowrap dropdown-side-btn">
-                                            <input
-                                                type="text"
-                                                name="code"
-                                                className="form-control position-relative"
-                                                placeholder={placeholderText(
-                                                    "product.input.variation-code.placeholder.label"
-                                                )}
-                                                onChange={(e) =>
-                                                    onChangeVariationTypesData(
-                                                        e,
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                                value={variation.code}
-                                            />
-                                            <Button
-                                                onClick={() =>
-                                                    generateRandomCodeForVariation(
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                            >
-                                                <FontAwesomeIcon icon={faBarcode} />
-                                            </Button>
-                                        </InputGroup>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors[
-                                                `${variation.variation_type_id}_code`
-                                            ]
-                                                ? errors[
-                                                `${variation.variation_type_id}_code`
-                                                ]
-                                                : null}
-                                        </span>
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product.input.product-cost.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <span className="required" />
-                                        <InputGroup>
-                                            <input
-                                                type="text"
-                                                name="product_cost"
-                                                min={0}
-                                                className="form-control"
-                                                placeholder={placeholderText(
-                                                    "product.input.product-cost.placeholder.label"
-                                                )}
-                                                onKeyPress={(event) =>
-                                                    decimalValidate(event)
-                                                }
-                                                onChange={(e) =>
-                                                    onChangeVariationTypesData(
-                                                        e,
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                                value={variation.product_cost}
-                                            />
-                                            <InputGroup.Text>
-                                                {frontSetting.value &&
-                                                    frontSetting.value
-                                                        .currency_symbol}
-                                            </InputGroup.Text>
-                                        </InputGroup>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors[
-                                                `${variation.variation_type_id}_product_cost`
-                                            ]
-                                                ? errors[
-                                                `${variation.variation_type_id}_product_cost`
-                                                ]
-                                                : null}
-                                        </span>
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product.input.product-price.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <span className="required" />
-                                        <InputGroup>
-                                            <input
-                                                type="text"
-                                                name="product_price"
-                                                min={0}
-                                                className="form-control"
-                                                placeholder={placeholderText(
-                                                    "product.input.product-price.placeholder.label"
-                                                )}
-                                                onKeyPress={(event) =>
-                                                    decimalValidate(event)
-                                                }
-                                                onChange={(e) =>
-                                                    onChangeVariationTypesData(
-                                                        e,
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                                value={variation.product_price}
-                                            />
-                                            <InputGroup.Text>
-                                                {frontSetting.value &&
-                                                    frontSetting.value
-                                                        .currency_symbol}
-                                            </InputGroup.Text>
-                                        </InputGroup>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors[
-                                                `${variation.variation_type_id}_product_price`
-                                            ]
-                                                ? errors[
-                                                `${variation.variation_type_id}_product_price`
-                                                ]
-                                                : null}
-                                        </span>
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product.input.stock-alert.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <input
-                                            type="number"
-                                            name="stock_alert"
-                                            className="form-control"
-                                            placeholder={placeholderText(
-                                                "product.input.stock-alert.placeholder.label"
-                                            )}
-                                            onKeyPress={(event) =>
-                                                decimalValidate(event)
-                                            }
-                                            onChange={(e) =>
-                                                onChangeVariationTypesData(
-                                                    e,
-                                                    variation.variation_type_id
-                                                )
-                                            }
-                                            value={variation.stock_alert}
-                                            min={0}
-                                        />
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <label className="form-label">
-                                            {getFormattedMessage(
-                                                "product.input.order-tax.label"
-                                            )}
-                                            :{" "}
-                                        </label>
-                                        <InputGroup>
-                                            <input
-                                                type="text"
-                                                name="order_tax"
-                                                className="form-control"
-                                                placeholder={placeholderText(
-                                                    "product.input.order-tax.placeholder.label"
-                                                )}
-                                                onKeyPress={(event) =>
-                                                    decimalValidate(event)
-                                                }
-                                                onChange={(e) =>
-                                                    onChangeVariationTypesData(
-                                                        e,
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                                min={0}
-                                                pattern="[0-9]*"
-                                                value={variation.order_tax}
-                                            />
-                                            <InputGroup.Text>%</InputGroup.Text>
-                                        </InputGroup>
-                                        <span className="text-danger d-block fw-400 fs-small mt-2">
-                                            {errors[
-                                                `${variation.variation_type_id}_order_tax`
-                                            ]
-                                                ? errors[
-                                                `${variation.variation_type_id}_order_tax`
-                                                ]
-                                                : null}
-                                        </span>
-                                    </div>
-                                    <div className="col-md-3 mb-3">
-                                        <ReactSelect
-                                            title={getFormattedMessage(
-                                                "product.input.price-includes-iva.label"
-                                            )}
-                                            multiLanguageOption={
-                                                taxTypeFilterOptions
-                                            }
-                                            value={variation.tax_type}
-                                            onChange={(data) =>
-                                                onTaxTypeChange(
-                                                    data,
-                                                    variation.variation_type_id
-                                                )
-                                            }
-                                            errors={
-                                                errors[
-                                                `${variation.variation_type_id}_tax_type`
-                                                ]
-                                            }
-                                            defaultValue={defaultTaxType}
-                                            placeholder={placeholderText(
-                                                "product.input.price-includes-iva.placeholder"
-                                            )}
-                                        />
-                                    </div>
-                                    {!singleProduct &&
-                                        <div className="col-md-3 mb-3">
-                                            <label className="form-label">
-                                                {getFormattedMessage(
-                                                    "product-quantity.add.title"
-                                                )}
-                                                :
-                                            </label>
-                                            <span className="required" />
-                                            <input
-                                                type="number"
-                                                name="add_stock"
-                                                className="form-control"
-                                                placeholder={placeholderText(
-                                                    "product-quantity.add.title"
-                                                )}
-                                                onKeyPress={(event) =>
-                                                    decimalValidate(event)
-                                                }
-                                                onChange={(e) =>
-                                                    onChangeVariationTypesData(
-                                                        e,
-                                                        variation.variation_type_id
-                                                    )
-                                                }
-                                                value={variation.add_stock}
-                                                min={1}
-                                            />
-                                            <span className="text-danger d-block fw-400 fs-small mt-2">
-                                                {errors[
-                                                    `${variation.variation_type_id}_add_stock`
-                                                ]
-                                                    ? errors[
-                                                    `${variation.variation_type_id}_add_stock`
-                                                    ]
-                                                    : null}
-                                            </span>
-                                        </div>
-                                    }
-                                </div>
-                            ))
-                        )}
 
-                        {!singleProduct &&
-                            typeof productValue.product_type !== "string" &&
-                            productValue.product_type?.value === 1 && (
+                            {isSingleType && (
                                 <PresentationsSection
                                     managePresentations={managePresentations}
                                     onToggleManagePresentations={(checked) => {
@@ -2033,14 +1470,284 @@ const ProductForm = (props) => {
                                 />
                             )}
 
-                        <div className="product-form-actions">
-                            <ModelFooter
-                                onEditRecord={singleProduct}
-                                onSubmit={onSubmit}
-                                editDisabled={disabled}
-                                link="/app/products"
-                                addDisabled={!productValue.name}
-                            />
+                            {isVariantType &&
+                                typeof productValue.variation !== "string" &&
+                                typeof productValue.variation_type !== "string" &&
+                                variationTypesData?.map((variation) => {
+                                    const vid = variation.variation_type_id;
+                                    return (
+                                        <section className="sale-panel product-variant-panel" key={vid}>
+                                            <div className="sale-panel-heading">
+                                                <div className="sale-panel-icon"><i className="bi bi-layers" /></div>
+                                                <div><h2>{variation.variation_type}</h2></div>
+                                            </div>
+                                            <div className="row product-fields">
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Código</FieldLabel>
+                                                    <InputGroup className="flex-nowrap dropdown-side-btn">
+                                                        <input
+                                                            type="text"
+                                                            name="code"
+                                                            className="form-control position-relative"
+                                                            placeholder="Código de la variante"
+                                                            onChange={(e) => onChangeVariationTypesData(e, vid)}
+                                                            value={variation.code}
+                                                        />
+                                                        <Button
+                                                            onClick={() => generateRandomCodeForVariation(vid)}
+                                                            title="Generar código"
+                                                            aria-label="Generar código"
+                                                        >
+                                                            <FontAwesomeIcon icon={faBarcode} />
+                                                        </Button>
+                                                    </InputGroup>
+                                                    <FieldError>{errors[`${vid}_code`]}</FieldError>
+                                                </div>
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Costo</FieldLabel>
+                                                    <InputGroup>
+                                                        <input
+                                                            type="text"
+                                                            inputMode="decimal"
+                                                            name="product_cost"
+                                                            className="form-control"
+                                                            placeholder="0.00"
+                                                            onKeyPress={(event) => decimalValidate(event)}
+                                                            onChange={(e) => onChangeVariationTypesData(e, vid)}
+                                                            value={variation.product_cost}
+                                                        />
+                                                        <InputGroup.Text>{currency}</InputGroup.Text>
+                                                    </InputGroup>
+                                                    <FieldError>{errors[`${vid}_product_cost`]}</FieldError>
+                                                </div>
+                                                <div className="col-md-4">
+                                                    <FieldLabel required>Precio de venta</FieldLabel>
+                                                    <InputGroup>
+                                                        <input
+                                                            type="text"
+                                                            inputMode="decimal"
+                                                            name="product_price"
+                                                            className="form-control"
+                                                            placeholder="0.00"
+                                                            onKeyPress={(event) => decimalValidate(event)}
+                                                            onChange={(e) => onChangeVariationTypesData(e, vid)}
+                                                            value={variation.product_price}
+                                                        />
+                                                        <InputGroup.Text>{currency}</InputGroup.Text>
+                                                    </InputGroup>
+                                                    <FieldError>{errors[`${vid}_product_price`]}</FieldError>
+                                                </div>
+                                                <div className="col-12">
+                                                    <TaxControl
+                                                        orderTax={variation.order_tax}
+                                                        taxType={variation.tax_type}
+                                                        onOrderTaxChange={(value) => onVariantTaxChange(value, vid)}
+                                                        onTaxTypeChange={(type) => onTaxTypeChange(type, vid)}
+                                                        error={errors[`${vid}_order_tax`] || errors[`${vid}_tax_type`]}
+                                                    />
+                                                </div>
+                                                <div className="col-12">
+                                                    <TaxPreview
+                                                        price={variation.product_price}
+                                                        cost={variation.product_cost}
+                                                        orderTax={variation.order_tax}
+                                                        taxType={variation.tax_type}
+                                                        currency={currency}
+                                                    />
+                                                </div>
+                                                <div className="col-md-6">
+                                                    <FieldLabel required>Cantidad inicial</FieldLabel>
+                                                    <input
+                                                        type="number"
+                                                        name="add_stock"
+                                                        className="form-control"
+                                                        placeholder="0"
+                                                        onKeyPress={(event) => decimalValidate(event)}
+                                                        onChange={(e) => onChangeVariationTypesData(e, vid)}
+                                                        value={variation.add_stock}
+                                                        min={1}
+                                                    />
+                                                    <FieldError>{errors[`${vid}_add_stock`]}</FieldError>
+                                                </div>
+                                                <div className="col-md-6">
+                                                    <FieldLabel>Avisarme cuando queden</FieldLabel>
+                                                    <input
+                                                        type="number"
+                                                        name="stock_alert"
+                                                        className="form-control"
+                                                        placeholder="0"
+                                                        onKeyPress={(event) => decimalValidate(event)}
+                                                        onChange={(e) => onChangeVariationTypesData(e, vid)}
+                                                        value={variation.stock_alert}
+                                                        min={0}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </section>
+                                    );
+                                })}
+
+                            {isCreate && (
+                                <section className="sale-panel product-stock-panel">
+                                    <div className="sale-panel-heading">
+                                        <div className="sale-panel-icon"><i className="bi bi-building-add" /></div>
+                                        <div>
+                                            <h2>Existencia inicial</h2>
+                                            {isVariantType && <p>La cantidad de cada variante va en su bloque.</p>}
+                                        </div>
+                                    </div>
+                                    <div className="row product-fields">
+                                        <div className="col-md-6">
+                                            <FieldLabel required>Almacén</FieldLabel>
+                                            <ReactSelect
+                                                isRequired
+                                                data={warehouses}
+                                                onChange={onWarehouseChange}
+                                                defaultValue={productValue.warehouse_id}
+                                                errors={errors["warehouse_id"]}
+                                                placeholder="Elige el almacén"
+                                            />
+                                        </div>
+                                        {isSingleType && (
+                                            <div className="col-md-6">
+                                                <FieldLabel htmlFor="product-stock" required>Cantidad inicial</FieldLabel>
+                                                <input
+                                                    id="product-stock"
+                                                    type="number"
+                                                    name="add_stock"
+                                                    className="form-control"
+                                                    placeholder="0"
+                                                    onKeyPress={(event) => decimalValidate(event)}
+                                                    onChange={(e) => onSingleProductDataChange(e)}
+                                                    value={singleProductTypeData.add_stock}
+                                                    min={1}
+                                                />
+                                                <FieldError>{errors["add_stock"]}</FieldError>
+                                            </div>
+                                        )}
+                                        <div className="col-md-6">
+                                            <FieldLabel required>Proveedor</FieldLabel>
+                                            <ReactSelect
+                                                isRequired
+                                                data={suppliers}
+                                                onChange={onSupplierChange}
+                                                defaultValue={productValue.supplier_id}
+                                                errors={errors["supplier_id"]}
+                                                placeholder="Elige el proveedor"
+                                            />
+                                        </div>
+                                        {isSingleType && (
+                                            <div className="col-md-6">
+                                                <FieldLabel htmlFor="product-alert">Avisarme cuando queden</FieldLabel>
+                                                <input
+                                                    id="product-alert"
+                                                    type="number"
+                                                    name="stock_alert"
+                                                    className="form-control"
+                                                    placeholder="0"
+                                                    onKeyPress={(event) => decimalValidate(event)}
+                                                    onChange={(e) => onSingleProductDataChange(e)}
+                                                    value={singleProductTypeData.stock_alert}
+                                                    min={0}
+                                                />
+                                            </div>
+                                        )}
+                                        <div className="col-md-6">
+                                            <FieldLabel>Estado de la compra</FieldLabel>
+                                            <ReactSelect
+                                                isRequired
+                                                multiLanguageOption={statusFilterOptions}
+                                                onChange={onStatusChange}
+                                                name="status"
+                                                value={productValue.status_id}
+                                                errors={errors["status_id"]}
+                                                placeholder="Estado"
+                                            />
+                                        </div>
+                                    </div>
+                                </section>
+                            )}
+                        </div>
+
+                        <div className="col-xl-4 product-form-side">
+                            <section className="sale-panel product-images-panel">
+                                <div className="sale-panel-heading">
+                                    <div className="sale-panel-icon"><i className="bi bi-images" /></div>
+                                    <div><h2>Imágenes</h2></div>
+                                </div>
+                                <MultipleImage
+                                    product={singleProduct}
+                                    fetchFiles={onChangeFiles}
+                                    transferImage={transferImage}
+                                />
+                            </section>
+                            <section className={`sale-panel product-catalog-panel ${catalogDetailsOpen ? "is-expanded" : ""}`}>
+                                <div className="sale-panel-heading product-catalog-heading">
+                                    <div className="sale-panel-icon"><i className="bi bi-globe2" /></div>
+                                    <div><h2>Catálogo virtual</h2></div>
+                                    <span className={`product-catalog-status ${productValue.catalog_visible ? "is-live" : ""}`}>
+                                        <i className="bi bi-circle-fill" /> {productValue.catalog_visible ? "Publicado" : "Oculto"}
+                                    </span>
+                                </div>
+                                <label className={`product-catalog-publish ${productValue.catalog_visible ? "is-active" : ""}`}>
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(productValue.catalog_visible)}
+                                        onChange={(event) => setProductValue((current) => ({ ...current, catalog_visible: event.target.checked }))}
+                                    />
+                                    <span><strong>Mostrar en el catálogo</strong><small>Tus clientes lo ven y lo agregan al carrito.</small></span>
+                                    <span className="product-catalog-switch" aria-hidden="true"><i /></span>
+                                </label>
+                                <button className="product-catalog-expand" type="button" onClick={() => setCatalogDetailsOpen((open) => !open)} aria-expanded={catalogDetailsOpen}>
+                                    <span><i className="bi bi-magic" /> Destacado y descripción</span>
+                                    <i className={`bi bi-chevron-${catalogDetailsOpen ? "up" : "down"}`} />
+                                </button>
+                                {catalogDetailsOpen && (
+                                    <div className="product-catalog-details">
+                                        <label className={`product-catalog-toggle ${productValue.catalog_featured ? "is-featured" : ""}`}>
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(productValue.catalog_featured)}
+                                                onChange={(event) => setProductValue((current) => ({ ...current, catalog_featured: event.target.checked }))}
+                                            />
+                                            <span className="product-catalog-toggle__icon"><i className="bi bi-star" /></span>
+                                            <span><strong>Producto destacado</strong><small>Sale primero, con una insignia.</small></span>
+                                        </label>
+                                        <FieldLabel htmlFor="product-catalog-description">Descripción para el catálogo</FieldLabel>
+                                        <textarea
+                                            id="product-catalog-description"
+                                            className="form-control"
+                                            rows={3}
+                                            maxLength={1000}
+                                            value={productValue.catalog_description || ""}
+                                            onChange={(event) => setProductValue((current) => ({ ...current, catalog_description: event.target.value }))}
+                                            placeholder="Si lo dejas vacío se usan las notas"
+                                        />
+                                        <div className="product-catalog-description-meta">
+                                            <small>{(productValue.catalog_description || "").length}/1000</small>
+                                        </div>
+                                    </div>
+                                )}
+                            </section>
+                        </div>
+                    </div>
+
+                    <div className="product-savebar">
+                        <div className="product-savebar__info">
+                            <strong>{productValue.name || (singleProduct ? "Editar producto" : "Nuevo producto")}</strong>
+                            <small>
+                                {isSingleType && parseFloat(previewPrice) > 0
+                                    ? `Precio ${formatMoney(previewPrice, currency)} · IVA ${singleProductTypeData.order_tax || 0}%`
+                                    : productValue.name
+                                        ? "Revisa y guarda"
+                                        : "Escribe el nombre para poder guardar"}
+                            </small>
+                        </div>
+                        <div className="product-savebar__actions">
+                            <Link to="/app/products" className="btn btn-light">Cancelar</Link>
+                            <button type="submit" className="btn btn-primary" onClick={onSubmit} disabled={saveDisabled}>
+                                <i className="bi bi-check2" /> {isSaving ? "Guardando..." : "Guardar producto"}
+                            </button>
                         </div>
                     </div>
                 </Form>

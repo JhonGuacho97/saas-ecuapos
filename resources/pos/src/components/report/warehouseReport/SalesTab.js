@@ -31,6 +31,7 @@ const SalesTab = (props) => {
         downloadExcel,
         downloadPdf,
         allConfigData,
+        totalsVariant,
     } = props;
     const currencySymbol =
         frontSetting &&
@@ -222,7 +223,7 @@ const SalesTab = (props) => {
 
     return (
         <div className="warehouse_sale_report_table">
-            <SalesTotalsBar />
+            <SalesTotalsBar variant={totalsVariant} />
             <ReactDataTable
                 columns={columns}
                 items={itemsValue}
