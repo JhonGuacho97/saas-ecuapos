@@ -6,6 +6,7 @@ use App\Exceptions\InsufficientStockException;
 use App\Filters\SaleSearchFilter;
 use App\Mail\MailSender;
 use App\Models\Customer;
+use App\Models\ElectronicInvoice;
 use App\Models\MailTemplate;
 use App\Models\ManageStock;
 use App\Models\Product;
@@ -87,6 +88,25 @@ class SaleRepository extends BaseRepository
      * storeCatalogOrderSale(); nunca llega desde la petición.
      */
     private bool $catalogPricesIncludeTax = false;
+
+    /**
+     * Cambiar el IVA de una venta que ya está en el SRI (autorizada o en
+     * camino) dejaría la venta distinta de su factura: eso se corrige con
+     * nota de crédito y factura nueva, no editando la venta.
+     */
+    private function assertSaleTaxEditable(int $saleId): void
+    {
+        $facturaVigente = ElectronicInvoice::where('sale_id', $saleId)
+            ->where('tipo_comprobante', ElectronicInvoice::FACTURA)
+            ->whereNotIn('estado', [ElectronicInvoice::NO_AUTORIZADA, ElectronicInvoice::DEVUELTA])
+            ->exists();
+
+        if ($facturaVigente) {
+            throw new UnprocessableEntityHttpException(
+                'Esta venta ya tiene factura electrónica: para corregir el IVA emite una nota de crédito y una factura nueva.'
+            );
+        }
+    }
 
     public function storeCatalogOrderSale(array $input): Sale
     {
@@ -400,11 +420,18 @@ class SaleRepository extends BaseRepository
         // venta guardada sin conexión o una petición alterada podían dejar
         // la línea con otro IVA y llevarlo así a la factura del SRI). Las
         // presentaciones no tienen IVA propio: usan el del producto. Al
-        // editar una línea ya guardada se conserva el IVA con que se vendió.
+        // editar una línea ya guardada se conserva el IVA con que se vendió,
+        // salvo que el usuario pida expresamente "Usar IVA actual del
+        // producto" en esa línea (use_product_tax).
         $existingLine = $expectedSaleId !== null && ! empty($saleItem['sale_item_id'])
             ? SaleItem::whereKey($saleItem['sale_item_id'])->whereSaleId($expectedSaleId)->first()
             : null;
-        if ($existingLine && (int) $existingLine->product_id === (int) $product->id) {
+        $useProductTax = filter_var($saleItem['use_product_tax'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        unset($saleItem['use_product_tax']);
+        if ($existingLine && $useProductTax) {
+            $this->assertSaleTaxEditable($existingLine->sale_id);
+        }
+        if ($existingLine && ! $useProductTax && (int) $existingLine->product_id === (int) $product->id) {
             $saleItem['tax_type'] = (int) $existingLine->tax_type;
             $saleItem['tax_value'] = (float) ($existingLine->tax_value ?? 0);
         } else {
@@ -702,6 +729,7 @@ class SaleRepository extends BaseRepository
                     'sale_unit',
                     'quantity',
                     'sub_total',
+                    'use_product_tax',
                 ]);
                 if (! is_null($saleItem['sale_item_id'])) {
                     $this->updateItem($saleItemArray, $input['warehouse_id'], $sale->id);

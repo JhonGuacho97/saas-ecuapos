@@ -147,6 +147,24 @@ const ProductModal = (props) => {
         setSelectedSaleUnit(newlySelectedUnit)
     };
 
+    // Línea de una venta ya guardada: conserva el IVA con que se vendió.
+    // Si el producto hoy tiene otro IVA, se ofrece pasarlo a la línea; el
+    // servidor vuelve a tomarlo del producto (use_product_tax), no de aquí.
+    const [useProductTax, setUseProductTax] = useState(false);
+    const productTaxType = Number(product.product_tax_type) === 2 ? 2 : 1;
+    const productTaxValue = Number(product.product_tax_value || 0);
+    const canUseProductTax = !!product.sale_item_id && product.product_tax_type !== undefined && (
+        productTaxValue !== Number(taxValue || 0) || productTaxType !== Number(taxType?.value ?? taxType)
+    );
+    const taxLabel = (value, type) => `${Number(value || 0)}% · ${Number(type) === 2 ? 'el precio ya incluye IVA' : 'se suma al precio'}`;
+
+    const onUseProductTax = () => {
+        const option = taxTypeFilterOptions[productTaxType === 2 ? 1 : 0];
+        setTaxValue(productTaxValue.toFixed(2));
+        setTaxType({value: option.id, label: option.name});
+        setUseProductTax(true);
+    };
+
     const onSaveDetailModal = (e) => {
         e.preventDefault();
         const valid = handleValidation();
@@ -157,6 +175,9 @@ const ProductModal = (props) => {
             newProduct.net_unit_price = amountBeforeTax(product);
             newProduct.tax_type = taxType.value.toString();
             newProduct.tax_value = Number(taxValue);
+            if (useProductTax) {
+                newProduct.use_product_tax = true;
+            }
             newProduct.tax_amount = taxAmountMultiply(product);
             newProduct.discount_type = discountType.value.toString();
             newProduct.discount_value = Number(discountValue);
@@ -215,11 +236,24 @@ const ProductModal = (props) => {
                         <div className='col-md-12 mb-5'>
                             <label className='form-label'>IVA</label>
                             <div className='form-control bg-light d-flex align-items-center' aria-readonly='true'>
-                                {Number(taxValue || 0)}%
-                                {' · '}
-                                {Number(taxType?.value ?? taxType) === 2 ? 'el precio ya incluye IVA' : 'se suma al precio'}
+                                {taxLabel(taxValue, taxType?.value ?? taxType)}
                             </div>
-                            <small className='text-muted d-block mt-1'>Se cambia en el producto.</small>
+                            {useProductTax ? (
+                                <small className='text-success d-block mt-1'>
+                                    Se usará el IVA actual del producto al guardar la venta.
+                                </small>
+                            ) : canUseProductTax ? (
+                                <div className='d-flex flex-wrap align-items-center gap-2 mt-2'>
+                                    <small className='text-muted'>
+                                        Esta línea se vendió con este IVA. El producto hoy tiene {taxLabel(productTaxValue, productTaxType)}.
+                                    </small>
+                                    <Button type='button' size='sm' variant='outline-primary' onClick={onUseProductTax}>
+                                        Usar IVA actual del producto
+                                    </Button>
+                                </div>
+                            ) : (
+                                <small className='text-muted d-block mt-1'>Se cambia en el producto.</small>
+                            )}
                         </div>
                         <div className='col-md-12 mb-5'>
                             <ReactSelect  title={getFormattedMessage('purchase.product-modal.select.discount-type.label')}

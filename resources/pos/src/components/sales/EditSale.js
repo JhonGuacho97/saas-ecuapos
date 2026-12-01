@@ -62,6 +62,10 @@ const EditSale = ( props ) => {
                 tax_type: item.tax_type,
                 tax_value: item.tax_value,
                 tax_amount: item.tax_amount,
+                // IVA que tiene HOY el producto: si difiere del de la línea,
+                // la ventana de la línea ofrece "Usar IVA actual del producto".
+                product_tax_type: item.product && item.product.tax_type,
+                product_tax_value: item.product && item.product.order_tax,
                 discount_type: item.discount_type,
                 discount_value: item.discount_value,
                 discount_amount: item.discount_amount,

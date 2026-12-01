@@ -139,6 +139,82 @@ class SriPresentationInvoiceTest extends TestCase
     public function test_la_nota_de_credito_carga_la_linea_como_pack(): void
     {
         [$product, $pack] = $this->packProduct(15, Sale::INCLUSIVE);
+        [$sale] = $this->ventaGuardada($product, $pack);
+
+        $linea = app(\App\Repositories\CreditNoteRepository::class)->buscarFactura($sale->reference_code)['sale_items'][0];
+
+        $this->assertSame(2.0, (float) $linea['quantity'], 'se carga en packs, no en botellas');
+        $this->assertSame($pack->id, (int) $linea['product_presentation_id']);
+        $this->assertSame(6.0, (float) $linea['presentation_equivalence']);
+        $this->assertSame('Six Pack', $linea['product_presentation']['name']);
+        $this->assertSame(8.5, (float) $linea['product_price']);
+    }
+
+    public function test_al_editar_una_venta_la_linea_conserva_su_iva(): void
+    {
+        [$product, $pack] = $this->packProduct(0, Sale::EXCLUSIVE);
+        [$sale, $guardada] = $this->ventaGuardada($product, $pack);
+        $product->update(['order_tax' => 15, 'tax_type' => Sale::INCLUSIVE]);
+
+        $linea = app(SaleRepository::class)->calculationSaleItems(
+            $this->line($product, $pack, 2, ['sale_item_id' => $guardada->id]), null, $sale->id
+        );
+
+        $this->assertSame(Sale::EXCLUSIVE, (int) $linea['tax_type']);
+        $this->assertSame(0.0, (float) $linea['tax_value']);
+    }
+
+    public function test_usar_iva_actual_del_producto_en_una_linea_guardada(): void
+    {
+        [$product, $pack] = $this->packProduct(0, Sale::EXCLUSIVE);
+        [$sale, $guardada] = $this->ventaGuardada($product, $pack);
+        $product->update(['order_tax' => 15, 'tax_type' => Sale::INCLUSIVE]);
+
+        // La pantalla manda otro IVA: igual manda el del producto.
+        $linea = app(SaleRepository::class)->calculationSaleItems(
+            $this->line($product, $pack, 2, [
+                'sale_item_id' => $guardada->id,
+                'use_product_tax' => true,
+                'tax_type' => Sale::EXCLUSIVE,
+                'tax_value' => 5,
+            ]), null, $sale->id
+        );
+
+        $this->assertArrayNotHasKey('use_product_tax', $linea);
+        $this->assertSame(Sale::INCLUSIVE, (int) $linea['tax_type']);
+        $this->assertSame(15.0, (float) $linea['tax_value']);
+        $this->assertSame(17.0, round((float) $linea['sub_total'], 2), 'con IVA incluido el total no cambia');
+        $this->assertSame(2.22, round((float) $linea['tax_amount'], 2));
+    }
+
+    public function test_no_se_cambia_el_iva_de_una_venta_ya_facturada(): void
+    {
+        [$product, $pack] = $this->packProduct(0, Sale::EXCLUSIVE);
+        [$sale, $guardada] = $this->ventaGuardada($product, $pack);
+        $product->update(['order_tax' => 15, 'tax_type' => Sale::INCLUSIVE]);
+        \App\Models\ElectronicInvoice::create([
+            'sale_id' => $sale->id,
+            'store_id' => $product->store_id,
+            'tipo_comprobante' => \App\Models\ElectronicInvoice::FACTURA,
+            'clave_acceso' => Str::random(49),
+            'secuencial' => '000000001',
+            'estado' => \App\Models\ElectronicInvoice::AUTORIZADA,
+        ]);
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('nota de crédito');
+
+        app(SaleRepository::class)->calculationSaleItems(
+            $this->line($product, $pack, 2, ['sale_item_id' => $guardada->id, 'use_product_tax' => true]), null, $sale->id
+        );
+    }
+
+    /**
+     * Venta guardada con 2 six packs, en una sucursal y un cliente de la
+     * misma tienda que el producto.
+     */
+    private function ventaGuardada(Product $product, ProductPresentation $pack): array
+    {
         $reference = 'NCPACK'.Str::upper(Str::random(8));
         $warehouse = \App\Models\Warehouse::create([
             'store_id' => $product->store_id,
@@ -175,17 +251,11 @@ class SriPresentationInvoiceTest extends TestCase
             'status' => Sale::COMPLETED,
             'payment_status' => Sale::PAID,
         ]);
-        $sale->saleItems()->save(new SaleItem(app(SaleRepository::class)->calculationSaleItems(
+        $item = $sale->saleItems()->save(new SaleItem(app(SaleRepository::class)->calculationSaleItems(
             $this->line($product, $pack, 2, ['sale_unit' => \App\Models\Unit::query()->value('id')])
         )));
 
-        $linea = app(\App\Repositories\CreditNoteRepository::class)->buscarFactura($reference)['sale_items'][0];
-
-        $this->assertSame(2.0, (float) $linea['quantity'], 'se carga en packs, no en botellas');
-        $this->assertSame($pack->id, (int) $linea['product_presentation_id']);
-        $this->assertSame(6.0, (float) $linea['presentation_equivalence']);
-        $this->assertSame('Six Pack', $linea['product_presentation']['name']);
-        $this->assertSame(8.5, (float) $linea['product_price']);
+        return [$sale, $item];
     }
 
     private function saleCon(array $lineas): Sale
