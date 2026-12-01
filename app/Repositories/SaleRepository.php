@@ -80,6 +80,24 @@ class SaleRepository extends BaseRepository
         return Sale::class;
     }
 
+    /**
+     * Pedidos del catálogo web: el precio publicado ya es el precio final,
+     * con IVA, así que esas líneas van como "IVA incluido" aunque el
+     * producto esté configurado para sumar el IVA. Solo lo activa
+     * storeCatalogOrderSale(); nunca llega desde la petición.
+     */
+    private bool $catalogPricesIncludeTax = false;
+
+    public function storeCatalogOrderSale(array $input): Sale
+    {
+        $this->catalogPricesIncludeTax = true;
+        try {
+            return $this->storeSale($input);
+        } finally {
+            $this->catalogPricesIncludeTax = false;
+        }
+    }
+
     public function storeSale($input): Sale
     {
         $clientUuid = $input['client_uuid'] ?? null;
@@ -375,6 +393,26 @@ class SaleRepository extends BaseRepository
         $product = Product::whereId($saleItem['product_id'])->first();
         if (!$product) {
             throw new UnprocessableEntityHttpException('Producto no encontrado.');
+        }
+
+        // IVA: igual que el precio, manda el producto y no lo que envía la
+        // pantalla (una pantalla abierta desde antes de cambiar el IVA, una
+        // venta guardada sin conexión o una petición alterada podían dejar
+        // la línea con otro IVA y llevarlo así a la factura del SRI). Las
+        // presentaciones no tienen IVA propio: usan el del producto. Al
+        // editar una línea ya guardada se conserva el IVA con que se vendió.
+        $existingLine = $expectedSaleId !== null && ! empty($saleItem['sale_item_id'])
+            ? SaleItem::whereKey($saleItem['sale_item_id'])->whereSaleId($expectedSaleId)->first()
+            : null;
+        if ($existingLine && (int) $existingLine->product_id === (int) $product->id) {
+            $saleItem['tax_type'] = (int) $existingLine->tax_type;
+            $saleItem['tax_value'] = (float) ($existingLine->tax_value ?? 0);
+        } else {
+            $productTaxType = (int) $product->tax_type;
+            $saleItem['tax_type'] = $this->catalogPricesIncludeTax
+                ? Sale::INCLUSIVE
+                : (in_array($productTaxType, [Sale::EXCLUSIVE, Sale::INCLUSIVE], true) ? $productTaxType : Sale::EXCLUSIVE);
+            $saleItem['tax_value'] = (float) ($product->order_tax ?? 0);
         }
 
         if (!empty($saleItem['product_presentation_id'])) {

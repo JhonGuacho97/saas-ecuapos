@@ -483,7 +483,7 @@ class CreditNoteRepository extends BaseRepository
             $secuencialBuscado = substr($limpio, 6, 9);
         }
 
-        $sale = Sale::with(['customer', 'electronicInvoice', 'payments', 'saleItems.product'])
+        $sale = Sale::with(['customer', 'electronicInvoice', 'payments', 'saleItems.product', 'saleItems.productPresentation.presentationType', 'saleItems.productPresentation.variationType'])
             ->where(function ($q) use ($limpio, $secuencialBuscado) {
                 $q->where('reference_code', 'like', "%{$limpio}%")
                     ->orWhereHas('electronicInvoice', function ($qe) use ($limpio, $secuencialBuscado) {
@@ -538,7 +538,24 @@ class CreditNoteRepository extends BaseRepository
                 'discount_value' => $item->discount_value,
                 'discount_amount' => $item->discount_amount,
                 'sale_unit' => $item->getRawOriginal('sale_unit'),
-                'quantity' => $item->quantity,
+                // Vendida por presentación (six pack, caja...): se precarga
+                // en presentaciones (2 packs), que es la escala del precio.
+                // El servidor la vuelve a pasar a unidades base para el
+                // stock y para el control de cuánto se puede devolver.
+                // Antes venía como 12 unidades a precio de pack.
+                'quantity' => $item->product_presentation_id
+                    ? $item->presentation_quantity
+                    : $item->quantity,
+                'product_presentation_id' => $item->product_presentation_id,
+                'presentation_quantity' => $item->presentation_quantity,
+                'presentation_equivalence' => $item->presentation_equivalence,
+                'product_presentation' => $item->product_presentation_id && $item->productPresentation
+                    ? [
+                        'id' => $item->productPresentation->id,
+                        'name' => $item->productPresentation->displayName(),
+                        'equivalence' => $item->presentation_equivalence,
+                    ]
+                    : null,
                 'sub_total' => $item->sub_total,
                 'newItem' => '',
             ]),

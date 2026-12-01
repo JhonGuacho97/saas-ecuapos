@@ -323,7 +323,7 @@
                 <tr>
                     <td>{{ $item->codigoPrincipalSri() }}</td>
                     <td>{{ $item->descripcionSri() }}</td>
-                    <td style="text-align:right;">{{ number_format($item->quantity, 2) }}</td>
+                    <td style="text-align:right;">{{ number_format($item->cantidadSri(), 2) }}</td>
                     <td style="text-align:right;">${{ number_format($item->precioUnitarioSri(), 2) }}</td>
                     <td style="text-align:right;">${{ number_format($item->descuentoSri(), 2) }}</td>
                     <td style="text-align:right;">{{ number_format($item->tax_value ?: $creditNote->tax_rate, 0) }}%</td>

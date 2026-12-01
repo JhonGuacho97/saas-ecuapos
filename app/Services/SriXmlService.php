@@ -186,7 +186,7 @@ class SriXmlService
             $detalle = $dom->createElement('detalle');
             $this->nodo($dom, $detalle, 'codigoPrincipal', $item->codigoPrincipalSri());
             $this->nodo($dom, $detalle, 'descripcion', $item->descripcionSri());
-            $this->nodo($dom, $detalle, 'cantidad', $this->decimal6($item->quantity ?? 1));
+            $this->nodo($dom, $detalle, 'cantidad', $this->decimal6($item->cantidadSri()));
             $this->nodo($dom, $detalle, 'precioUnitario', $this->decimal6($item->precioUnitarioSri()));
             $this->nodo($dom, $detalle, 'descuento', $this->decimal2($item->descuentoSri()));
             $this->nodo($dom, $detalle, 'precioTotalSinImpuesto', $this->decimal2($item->precioTotalSinImpuestoSri()));
@@ -450,7 +450,7 @@ class SriXmlService
             // como Factura -- diferencia real del esquema del SRI.
             $this->nodo($dom, $detalle, 'codigoInterno', $item->codigoPrincipalSri());
             $this->nodo($dom, $detalle, 'descripcion', $item->descripcionSri());
-            $this->nodo($dom, $detalle, 'cantidad', $this->decimal6($item->quantity ?? 1));
+            $this->nodo($dom, $detalle, 'cantidad', $this->decimal6($item->cantidadSri()));
             $this->nodo($dom, $detalle, 'precioUnitario', $this->decimal6($item->precioUnitarioSri()));
             $this->nodo($dom, $detalle, 'descuento', $this->decimal2($item->descuentoSri()));
             $this->nodo($dom, $detalle, 'precioTotalSinImpuesto', $this->decimal2($item->precioTotalSinImpuestoSri()));
@@ -534,6 +534,28 @@ class SriXmlService
     }
 
     /**
+     * La línea tal como sale en el XML tiene que cuadrar:
+     * cantidad × precioUnitario − descuento = precioTotalSinImpuesto.
+     * Es lo que el SRI comprueba en cada detalle; si no cuadra, se frena
+     * acá antes de gastar un secuencial.
+     */
+    private function exigirLineaCuadrada($item): void
+    {
+        $calculado = round(
+            ($item->cantidadSri() * $item->precioUnitarioSri()) - $item->descuentoSri(),
+            2
+        );
+        $declarado = $item->precioTotalSinImpuestoSri();
+
+        if (abs($calculado - $declarado) > 0.01) {
+            throw new \RuntimeException(
+                "No se puede emitir: la línea \"{$item->descripcionSri()}\" no cuadra ".
+                "(cantidad × precio − descuento = \${$calculado}, pero el total sin impuesto es \${$declarado})."
+            );
+        }
+    }
+
+    /**
      * Verifica que cantidad × precio − descuento coincida con lo que se
      * va a reportar como "sin impuestos", y que el IVA calculado
      * coincida con la tarifa configurada -- ANTES de pedir un
@@ -561,17 +583,12 @@ class SriXmlService
             // un secuencial.
             $item->codigoPorcentajeIvaSri();
 
-            // Con presentación (Six Pack/Caja/...), product_price queda
-            // guardado al precio DE LA PRESENTACIÓN (ej. $30 la caja),
-            // pero 'quantity' se convierte a unidades base de inventario
-            // ANTES de guardarse (ej. 24 si la caja trae 24 unidades) --
-            // ver CreditNoteRepository/SaleRepository::calculationSaleItems().
-            // Cruzar quantity(24) × product_price($30) da $720 en vez de
-            // los $30 reales: hay que usar presentation_quantity, que es
-            // la que de verdad está en la misma escala que product_price.
-            $cantidadParaValidar = $item->product_presentation_id
-                ? $item->presentation_quantity
-                : $item->quantity;
+            // Con presentación (six pack, caja...) product_price es el
+            // precio de la presentación y 'quantity' está en unidades base
+            // (2 six packs -> 12): se valida con la cantidad que va al XML
+            // (2), que está en la misma escala que el precio.
+            $cantidadParaValidar = $item->cantidadSri();
+            $this->exigirLineaCuadrada($item);
 
             $bruto = round(
                 ($cantidadParaValidar * $item->product_price) - ($item->discount_amount ?? 0),
@@ -637,17 +654,12 @@ class SriXmlService
             // un secuencial.
             $item->codigoPorcentajeIvaSri();
 
-            // Con presentación (Six Pack/Caja/...), product_price queda
-            // guardado al precio DE LA PRESENTACIÓN (ej. $30 la caja),
-            // pero 'quantity' se convierte a unidades base de inventario
-            // ANTES de guardarse (ej. 24 si la caja trae 24 unidades) --
-            // ver SaleRepository::calculationSaleItems(). Cruzar
-            // quantity(24) × product_price($30) da $720 en vez de los
-            // $30 reales: hay que usar presentation_quantity, que es la
-            // que de verdad está en la misma escala que product_price.
-            $cantidadParaValidar = $item->product_presentation_id
-                ? $item->presentation_quantity
-                : $item->quantity;
+            // Con presentación (six pack, caja...) product_price es el
+            // precio de la presentación y 'quantity' está en unidades base
+            // (2 six packs -> 12): se valida con la cantidad que va al XML
+            // (2), que está en la misma escala que el precio.
+            $cantidadParaValidar = $item->cantidadSri();
+            $this->exigirLineaCuadrada($item);
 
             $bruto = round(
                 ($cantidadParaValidar * $item->product_price) - ($item->discount_amount ?? 0),

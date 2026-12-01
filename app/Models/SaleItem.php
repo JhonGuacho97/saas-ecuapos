@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToStoreThroughParent;
 use App\Models\Contracts\JsonResourceful;
 use App\Traits\HasJsonResourcefulData;
+use App\Traits\SriLineItem;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use App\Models\ProductPresentation;
@@ -53,7 +54,7 @@ use App\Models\ProductPresentation;
  */
 class SaleItem extends BaseModel implements JsonResourceful
 {
-    use BelongsToStoreThroughParent, HasFactory, HasJsonResourcefulData;
+    use BelongsToStoreThroughParent, HasFactory, HasJsonResourcefulData, SriLineItem;
 
     protected $table = 'sale_items';
 
@@ -180,35 +181,6 @@ class SaleItem extends BaseModel implements JsonResourceful
     }
 
     /**
-     * Precio unitario neto para el XML.
-     * Usa net_unit_price; si es IVA inclusivo lo descuenta.
-     */
-    public function precioUnitarioSri(): float
-    {
-        // net_unit_price YA viene neto (sin IVA) desde SaleRepository --
-        // ahí se resta el IVA una vez si el tipo es Inclusivo, antes de
-        // guardar. Restarlo de nuevo acá era una doble resta (bug real,
-        // confirmado con un caso real: $10 con 15% Inclusivo daba
-        // $7.56 en vez de $8.70).
-        return round($this->net_unit_price, 6);
-    }
-
-    /**
-     * Precio total sin impuesto para el XML (<precioTotalSinImpuesto>).
-     * sub_total siempre viene bruto (con IVA incluido) desde
-     * SaleRepository::calculationSaleItems(), tanto para Inclusivo como
-     * para Exclusivo -- tax_amount es exactamente la porción de IVA dentro
-     * de ese bruto en ambos casos, así que restarlo da la base imponible
-     * real sin volver a derivar la tarifa (bug real, confirmado con un
-     * caso real: $10 con 15% Exclusivo devolvía $11.50 de base en vez de
-     * $10.00, porque el caso Exclusivo nunca restaba el IVA del bruto).
-     */
-    public function precioTotalSinImpuestoSri(): float
-    {
-        return round($this->sub_total - $this->tax_amount, 2);
-    }
-
-    /**
      * Valor IVA calculado para el XML (<valor> dentro de <impuesto>).
      */
     public function valorIvaSri(): float
@@ -247,22 +219,6 @@ class SaleItem extends BaseModel implements JsonResourceful
     public function codigoPrincipalSri(): string
     {
         return $this->product->code ?? 'S/C';
-    }
-
-    /**
-     * Descripción del producto para el XML.
-     */
-    public function descripcionSri(): string
-    {
-        return strtoupper($this->product->name ?? 'PRODUCTO');
-    }
-
-    /**
-     * Descuento en valor absoluto para el XML.
-     */
-    public function descuentoSri(): float
-    {
-        return round($this->discount_amount ?? 0, 2);
     }
 
     public function sale(): BelongsTo

@@ -5,12 +5,13 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToStoreThroughParent;
 use App\Models\Contracts\JsonResourceful;
 use App\Traits\HasJsonResourcefulData;
+use App\Traits\SriLineItem;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CreditNoteItem extends BaseModel implements JsonResourceful
 {
-    use BelongsToStoreThroughParent, HasFactory, HasJsonResourcefulData;
+    use BelongsToStoreThroughParent, HasFactory, HasJsonResourcefulData, SriLineItem;
 
     protected $table = 'credit_note_items';
 
@@ -63,6 +64,11 @@ class CreditNoteItem extends BaseModel implements JsonResourceful
         return $this->belongsTo(Product::class, 'product_id', 'id');
     }
 
+    public function productPresentation(): BelongsTo
+    {
+        return $this->belongsTo(ProductPresentation::class, 'product_presentation_id', 'id');
+    }
+
     public function creditNote(): BelongsTo
     {
         return $this->belongsTo(CreditNote::class, 'credit_note_id', 'id');
@@ -101,22 +107,7 @@ class CreditNoteItem extends BaseModel implements JsonResourceful
         ];
     }
 
-    // ── Helpers SRI (calcados de SaleItem, misma lógica exacta) ──
-
-    public function precioUnitarioSri(): float
-    {
-        // Mismo criterio que SaleItem::precioUnitarioSri() -- net_unit_price
-        // ya viene neto (sin IVA), no hay que restarlo de nuevo acá.
-        return round($this->net_unit_price, 6);
-    }
-
-    public function precioTotalSinImpuestoSri(): float
-    {
-        // Mismo fix que SaleItem::precioTotalSinImpuestoSri() -- sub_total
-        // es siempre bruto (con IVA) y tax_amount es la porción de IVA
-        // dentro de ese bruto, para Inclusivo y Exclusivo por igual.
-        return round($this->sub_total - $this->tax_amount, 2);
-    }
+    // ── Helpers SRI (cantidad, precio, descuento y descripción en SriLineItem) ──
 
     public function valorIvaSri(): float
     {
@@ -147,15 +138,5 @@ class CreditNoteItem extends BaseModel implements JsonResourceful
     public function codigoPrincipalSri(): string
     {
         return $this->product->code ?? 'S/C';
-    }
-
-    public function descripcionSri(): string
-    {
-        return strtoupper($this->product->name ?? 'PRODUCTO');
-    }
-
-    public function descuentoSri(): float
-    {
-        return round($this->discount_amount ?? 0, 2);
     }
 }

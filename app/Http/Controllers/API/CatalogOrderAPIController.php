@@ -194,7 +194,7 @@ class CatalogOrderAPIController extends AppBaseController
                 ];
             })->all();
 
-            $sale = $this->saleRepository->storeSale([
+            $sale = $this->saleRepository->storeCatalogOrderSale([
                 'customer_id' => $customer->id,
                 'warehouse_id' => $order->warehouse_id,
                 'tax_rate' => 0,

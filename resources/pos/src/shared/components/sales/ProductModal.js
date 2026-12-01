@@ -209,26 +209,17 @@ const ProductModal = (props) => {
                             <span
                                 className='text-danger d-block fw-400 fs-small mt-2'>{errors['netUnit'] ? errors['netUnit'] : null}</span>
                         </div>
+                        {/* El IVA de la línea es siempre el del producto: el
+                            servidor lo vuelve a tomar del producto al guardar,
+                            así que aquí solo se muestra. Se cambia en el producto. */}
                         <div className='col-md-12 mb-5'>
-                            {defaultTaxType && <ReactSelect title={getFormattedMessage('product.input.tax-type.label')}
-                                                            multiLanguageOption={taxTypeFilterOptions}
-                                                            onChange={onTaxTypeChange} errors={''}
-                                                            defaultValue={defaultTaxType}
-                                                            placeholder={placeholderText("product.input.tax-type.placeholder.label")}
-                            />}
-                        </div>
-                        <div className='col-md-12 mb-5'>
-                            <label className='form-label'>
-                                {getFormattedMessage('purchase.input.order-tax.label')}:
-                            </label>
-                            <InputGroup>
-                                <input type='text' name='taxValue' className='form-control'
-                                              value={taxValue} onKeyPress={(event) => decimalValidate(event)}
-                                              onChange={onChangeTax}/>
-                                <InputGroup.Text>%</InputGroup.Text>
-                            </InputGroup>
-                            <span
-                                className='text-danger d-block fw-400 fs-small mt-2'>{errors['taxValue'] ? errors['taxValue'] : null}</span>
+                            <label className='form-label'>IVA</label>
+                            <div className='form-control bg-light d-flex align-items-center' aria-readonly='true'>
+                                {Number(taxValue || 0)}%
+                                {' · '}
+                                {Number(taxType?.value ?? taxType) === 2 ? 'el precio ya incluye IVA' : 'se suma al precio'}
+                            </div>
+                            <small className='text-muted d-block mt-1'>Se cambia en el producto.</small>
                         </div>
                         <div className='col-md-12 mb-5'>
                             <ReactSelect  title={getFormattedMessage('purchase.product-modal.select.discount-type.label')}

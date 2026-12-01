@@ -375,7 +375,7 @@
         </thead>
         <tbody>
             @foreach($sale->saleItems as $saleItem)
-                @php($presentationName = optional(optional($saleItem->productPresentation)->variationType)->name)
+                @php($presentationName = $saleItem->product_presentation_id ? optional($saleItem->productPresentation)->displayName() : null)
                 <tr>
                     <td>{{ $saleItem->product->name }} @if($presentationName)<br><small>{{ $presentationName }} · {{ $saleItem->presentation_equivalence }} unidades</small>@endif</td>
                     <td>{{ currencyAlignment(number_format((float) $saleItem->net_unit_price, 2)) }}</td>
