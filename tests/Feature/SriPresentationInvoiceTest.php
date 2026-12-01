@@ -209,6 +209,91 @@ class SriPresentationInvoiceTest extends TestCase
         );
     }
 
+    public function test_iva_cambiado_a_mano_se_respeta_con_permiso(): void
+    {
+        [$product, $pack] = $this->packProduct(15, Sale::INCLUSIVE);
+        $this->conPermisoDePrecio(true);
+
+        $item = $this->calcular($product, $pack, 1, [
+            'tax_override' => true,
+            'tax_type' => Sale::EXCLUSIVE,
+            'tax_value' => 0,
+        ]);
+
+        $this->assertSame(Sale::EXCLUSIVE, (int) $item->tax_type);
+        $this->assertSame(0.0, (float) $item->tax_value);
+        $this->assertSame(8.5, round((float) $item->sub_total, 2));
+        $this->assertSame(0.0, round((float) $item->tax_amount, 2));
+    }
+
+    public function test_iva_cambiado_a_mano_en_una_linea_guardada(): void
+    {
+        [$product, $pack] = $this->packProduct(15, Sale::INCLUSIVE);
+        [$sale, $guardada] = $this->ventaGuardada($product, $pack);
+        $this->conPermisoDePrecio(true);
+
+        $linea = app(SaleRepository::class)->calculationSaleItems(
+            $this->line($product, $pack, 2, [
+                'sale_item_id' => $guardada->id,
+                'tax_override' => true,
+                'tax_type' => Sale::INCLUSIVE,
+                'tax_value' => 0,
+            ]), null, $sale->id
+        );
+
+        $this->assertArrayNotHasKey('tax_override', $linea);
+        $this->assertSame(0.0, (float) $linea['tax_value']);
+        $this->assertSame(17.0, round((float) $linea['sub_total'], 2));
+    }
+
+    public function test_iva_a_mano_sin_permiso_se_rechaza(): void
+    {
+        [$product, $pack] = $this->packProduct(15, Sale::INCLUSIVE);
+        $this->conPermisoDePrecio(false);
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('No tienes permiso para cambiar el IVA');
+
+        $this->calcular($product, $pack, 1, ['tax_override' => true, 'tax_type' => Sale::EXCLUSIVE, 'tax_value' => 0]);
+    }
+
+    public function test_iva_a_mano_solo_con_tarifas_del_sri(): void
+    {
+        [$product, $pack] = $this->packProduct(15, Sale::INCLUSIVE);
+        $this->conPermisoDePrecio(true);
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException::class);
+        $this->expectExceptionMessage('no es una tarifa del SRI');
+
+        $this->calcular($product, $pack, 1, ['tax_override' => true, 'tax_type' => Sale::INCLUSIVE, 'tax_value' => 10]);
+    }
+
+    public function test_el_catalogo_no_acepta_iva_a_mano(): void
+    {
+        [$product, $pack] = $this->packProduct(15, Sale::EXCLUSIVE);
+        $this->conPermisoDePrecio(true);
+        $repository = app(SaleRepository::class);
+        $flag = new \ReflectionProperty($repository, 'catalogPricesIncludeTax');
+        $flag->setAccessible(true);
+        $flag->setValue($repository, true);
+
+        $item = new SaleItem($repository->calculationSaleItems($this->line($product, $pack, 1, [
+            'tax_override' => true, 'tax_type' => Sale::EXCLUSIVE, 'tax_value' => 0,
+        ])));
+
+        $this->assertSame(Sale::INCLUSIVE, (int) $item->tax_type);
+        $this->assertSame(15.0, (float) $item->tax_value);
+    }
+
+    /** Usuario autenticado con o sin el permiso de cambiar precios en el POS. */
+    private function conPermisoDePrecio(bool $puede): void
+    {
+        $this->actingAs(new \App\Models\User(['first_name' => 'Cajero', 'email' => 'cajero@example.test']));
+        \Illuminate\Support\Facades\Gate::before(
+            fn ($user, string $ability) => $ability === 'override_pos_price' ? $puede : null
+        );
+    }
+
     /**
      * Venta guardada con 2 six packs, en una sucursal y un cliente de la
      * misma tienda que el producto.

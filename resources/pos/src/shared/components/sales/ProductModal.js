@@ -5,6 +5,9 @@ import {decimalValidate, getFormattedMessage, placeholderText, getFormattedOptio
 import ReactSelect from '../../select/reactSelect';
 import { taxMethodOptions, discountMethodOptions } from '../../../constants';
 
+// Tarifas de IVA que acepta el SRI (las mismas que valida el servidor).
+const SRI_TAX_RATES = [0, 5, 8, 12, 13, 14, 15];
+
 const ProductModal = (props) => {
     const {
         product,
@@ -17,7 +20,8 @@ const ProductModal = (props) => {
         updateSubTotal,
         productSales,
         updateSaleUnit,
-        frontSetting
+        frontSetting,
+        canOverrideTax
     } = props;
 
     const [productModalData, setProductModalData] = useState(product);
@@ -147,22 +151,53 @@ const ProductModal = (props) => {
         setSelectedSaleUnit(newlySelectedUnit)
     };
 
-    // Línea de una venta ya guardada: conserva el IVA con que se vendió.
-    // Si el producto hoy tiene otro IVA, se ofrece pasarlo a la línea; el
-    // servidor vuelve a tomarlo del producto (use_product_tax), no de aquí.
-    const [useProductTax, setUseProductTax] = useState(false);
+    // IVA de la línea. Viene del producto (o, al editar, del que se vendió).
+    // Quien puede cambiar precios puede cambiarlo a mano solo para esta
+    // línea (tax_override); el servidor revisa el permiso y que la tarifa
+    // exista en el SRI. "Usar IVA actual del producto" (use_product_tax) lo
+    // vuelve a tomar del producto, sin permiso especial.
+    const originalTaxType = Number(product.original_tax_type ?? product.tax_type) === 2 ? 2 : 1;
+    const originalTaxValue = Number(product.original_tax_value ?? product.tax_value ?? 0);
+    const currentTaxType = Number(taxType?.value ?? taxType) === 2 ? 2 : 1;
+    const currentTaxValue = Number(taxValue || 0);
+    const [taxSource, setTaxSource] = useState(
+        product.use_product_tax ? 'product' : product.tax_override ? 'manual' : 'original'
+    );
+    const taxChanged = currentTaxType !== originalTaxType || Math.abs(currentTaxValue - originalTaxValue) > 0.001;
     const productTaxType = Number(product.product_tax_type) === 2 ? 2 : 1;
     const productTaxValue = Number(product.product_tax_value || 0);
     const canUseProductTax = !!product.sale_item_id && product.product_tax_type !== undefined && (
-        productTaxValue !== Number(taxValue || 0) || productTaxType !== Number(taxType?.value ?? taxType)
+        productTaxValue !== currentTaxValue || productTaxType !== currentTaxType
     );
     const taxLabel = (value, type) => `${Number(value || 0)}% · ${Number(type) === 2 ? 'el precio ya incluye IVA' : 'se suma al precio'}`;
+    const taxRateOptions = SRI_TAX_RATES.includes(currentTaxValue)
+        ? SRI_TAX_RATES
+        : [...SRI_TAX_RATES, currentTaxValue].sort((a, b) => a - b);
+
+    const setLineTax = (value, type) => {
+        const option = taxTypeFilterOptions[type === 2 ? 1 : 0];
+        setTaxValue(Number(value).toFixed(2));
+        setTaxType({value: option.id, label: option.name});
+    };
 
     const onUseProductTax = () => {
-        const option = taxTypeFilterOptions[productTaxType === 2 ? 1 : 0];
-        setTaxValue(productTaxValue.toFixed(2));
-        setTaxType({value: option.id, label: option.name});
-        setUseProductTax(true);
+        setLineTax(productTaxValue, productTaxType);
+        setTaxSource('product');
+    };
+
+    const onManualTaxType = (e) => {
+        setLineTax(currentTaxValue, Number(e.target.value));
+        setTaxSource('manual');
+    };
+
+    const onManualTaxValue = (e) => {
+        setLineTax(Number(e.target.value), currentTaxType);
+        setTaxSource('manual');
+    };
+
+    const onRestoreTax = () => {
+        setLineTax(originalTaxValue, originalTaxType);
+        setTaxSource('original');
     };
 
     const onSaveDetailModal = (e) => {
@@ -175,9 +210,10 @@ const ProductModal = (props) => {
             newProduct.net_unit_price = amountBeforeTax(product);
             newProduct.tax_type = taxType.value.toString();
             newProduct.tax_value = Number(taxValue);
-            if (useProductTax) {
-                newProduct.use_product_tax = true;
-            }
+            newProduct.original_tax_type = originalTaxType;
+            newProduct.original_tax_value = originalTaxValue;
+            newProduct.use_product_tax = taxChanged && taxSource === 'product';
+            newProduct.tax_override = taxChanged && taxSource !== 'product';
             newProduct.tax_amount = taxAmountMultiply(product);
             newProduct.discount_type = discountType.value.toString();
             newProduct.discount_value = Number(discountValue);
@@ -230,29 +266,45 @@ const ProductModal = (props) => {
                             <span
                                 className='text-danger d-block fw-400 fs-small mt-2'>{errors['netUnit'] ? errors['netUnit'] : null}</span>
                         </div>
-                        {/* El IVA de la línea es siempre el del producto: el
-                            servidor lo vuelve a tomar del producto al guardar,
-                            así que aquí solo se muestra. Se cambia en el producto. */}
                         <div className='col-md-12 mb-5'>
-                            <label className='form-label'>IVA</label>
-                            <div className='form-control bg-light d-flex align-items-center' aria-readonly='true'>
-                                {taxLabel(taxValue, taxType?.value ?? taxType)}
+                            <div className='d-flex align-items-center justify-content-between'>
+                                <label className='form-label mb-2'>IVA de esta línea</label>
+                                {taxChanged && (
+                                    <button type='button' className='btn btn-link btn-sm p-0 mb-2' onClick={onRestoreTax}>
+                                        Restaurar
+                                    </button>
+                                )}
                             </div>
-                            {useProductTax ? (
-                                <small className='text-success d-block mt-1'>
-                                    Se usará el IVA actual del producto al guardar la venta.
-                                </small>
-                            ) : canUseProductTax ? (
+                            <div className='d-flex gap-2'>
+                                <select className='form-select' style={{maxWidth: 120}} aria-label='Porcentaje de IVA'
+                                        value={currentTaxValue} onChange={onManualTaxValue} disabled={!canOverrideTax}>
+                                    {taxRateOptions.map((rate) => (
+                                        <option key={rate} value={rate}>{rate}%</option>
+                                    ))}
+                                </select>
+                                <select className='form-select' aria-label='Tratamiento del IVA'
+                                        value={currentTaxType} onChange={onManualTaxType} disabled={!canOverrideTax}>
+                                    <option value={2}>El precio ya incluye IVA</option>
+                                    <option value={1}>Se suma al precio</option>
+                                </select>
+                            </div>
+                            <small className={`d-block mt-1 ${taxChanged ? 'text-primary' : 'text-muted'}`}>
+                                {taxChanged
+                                    ? (taxSource === 'product'
+                                        ? 'Se usará el IVA actual del producto al guardar la venta.'
+                                        : `Cambiado solo para esta línea (antes: ${taxLabel(originalTaxValue, originalTaxType)}).`)
+                                    : (product.sale_item_id ? 'Así se vendió esta línea.' : 'Viene del producto.')}
+                                {!canOverrideTax && ' Tu rol no puede cambiar el IVA.'}
+                            </small>
+                            {canUseProductTax && taxSource !== 'product' && (
                                 <div className='d-flex flex-wrap align-items-center gap-2 mt-2'>
                                     <small className='text-muted'>
-                                        Esta línea se vendió con este IVA. El producto hoy tiene {taxLabel(productTaxValue, productTaxType)}.
+                                        El producto hoy tiene {taxLabel(productTaxValue, productTaxType)}.
                                     </small>
                                     <Button type='button' size='sm' variant='outline-primary' onClick={onUseProductTax}>
                                         Usar IVA actual del producto
                                     </Button>
                                 </div>
-                            ) : (
-                                <small className='text-muted d-block mt-1'>Se cambia en el producto.</small>
                             )}
                         </div>
                         <div className='col-md-12 mb-5'>

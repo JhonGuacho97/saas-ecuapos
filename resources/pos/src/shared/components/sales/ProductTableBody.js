@@ -36,6 +36,7 @@ const ProductTableBody = (props) => {
         updateSaleUnit,
         frontSetting,
         allConfigData,
+        config,
     } = props;
     const [isShowModal, setIsShowModal] = useState(false);
     const [updateProductData, setUpdateProductData] = useState([]);
@@ -326,6 +327,7 @@ const ProductTableBody = (props) => {
                     product={singleProduct}
                     isShowModal={isShowModal}
                     frontSetting={frontSetting}
+                    canOverrideTax={Array.isArray(config) && config.includes('override_pos_price')}
                     updateSubTotal={updateSubTotal}
                     setIsShowModal={setIsShowModal}
                     updateCost={updateCost}
@@ -341,8 +343,8 @@ const ProductTableBody = (props) => {
 };
 
 const mapStateToProps = (state) => {
-    const { productSales, allConfigData } = state;
-    return { productSales, allConfigData };
+    const { productSales, allConfigData, config } = state;
+    return { productSales, allConfigData, config };
 };
 
 export default connect(mapStateToProps, { productSalesDropdown })(

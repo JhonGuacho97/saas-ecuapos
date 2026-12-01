@@ -6,6 +6,9 @@ import {decimalValidate, getFormattedMessage, placeholderText} from '../../share
 import {productUnitDropdown} from '../../store/action/productUnitAction';
 import {calculateProductBreakdown} from './SharedMethod';
 
+// Tarifas de IVA que acepta el SRI (las mismas que valida el servidor).
+const SRI_TAX_RATES = [0, 5, 8, 12, 13, 14, 15];
+
 const normalizeUnit = (value) => Array.isArray(value) ? (value[0] || null) : (value || null);
 
 const ProductDetailsModel = ({
@@ -71,6 +74,14 @@ const ProductDetailsModel = ({
     const originalPrice = Number(cartProduct?.original_product_price ?? cartProduct?.product_price ?? 0);
     const quantity = Number(cartProduct?.quantity || 1);
     const priceChanged = Math.abs(Number(unitPrice || 0) - originalPrice) > 0.001;
+    // IVA con que entró la línea (el del producto). Si se cambia, la línea
+    // viaja con tax_override y el servidor respeta ese IVA (con permiso).
+    const originalTaxType = Number(cartProduct?.original_tax_type ?? cartProduct?.tax_type ?? 1) === 2 ? 2 : 1;
+    const originalTaxValue = Number(cartProduct?.original_tax_value ?? cartProduct?.tax_value ?? 0);
+    const taxChanged = Number(taxType) !== originalTaxType || Math.abs(Number(orderTax || 0) - originalTaxValue) > 0.001;
+    const taxRateOptions = SRI_TAX_RATES.includes(Number(orderTax || 0))
+        ? SRI_TAX_RATES
+        : [...SRI_TAX_RATES, Number(orderTax || 0)].sort((a, b) => a - b);
     const currency = frontSetting.value?.currency_symbol || '$';
     const money = (value) => `${currency}${Number(value || 0).toFixed(2)}`;
 
@@ -97,8 +108,8 @@ const ProductDetailsModel = ({
         if (discountType === 2 && numericDiscount > numericPrice) {
             nextErrors.discount = 'El descuento no puede superar el precio del producto.';
         }
-        if (numericTax < 0 || numericTax > 100) {
-            nextErrors.orderTax = 'El IVA debe estar entre 0 y 100.';
+        if (taxChanged && !SRI_TAX_RATES.includes(numericTax)) {
+            nextErrors.orderTax = 'Usa una tarifa del SRI: 0, 5, 8, 12, 13, 14 o 15%.';
         }
         if (priceChanged && reason.trim().length < 3) {
             nextErrors.reason = 'Indica brevemente por qué cambias el precio.';
@@ -116,6 +127,9 @@ const ProductDetailsModel = ({
             original_product_price: cartProduct.original_product_price ?? originalPrice,
             price_override_reason: priceChanged ? reason.trim() : null,
             price_overridden: priceChanged,
+            original_tax_type: originalTaxType,
+            original_tax_value: originalTaxValue,
+            tax_override: taxChanged,
             discount_amount: breakdown.discountAmount,
             tax_amount: breakdown.taxAmount,
             net_unit_cost: breakdown.finalPrice,
@@ -204,18 +218,22 @@ const ProductDetailsModel = ({
                     <div className="pos-price-advanced">
                         <Form.Group>
                             <Form.Label>Tratamiento del IVA</Form.Label>
-                            <Form.Select value={taxType} onChange={(event) => setTaxType(Number(event.target.value))}>
+                            <Form.Select value={taxType} disabled={!canOverridePrice} onChange={(event) => setTaxType(Number(event.target.value))}>
                                 <option value={2}>El precio ya incluye IVA</option>
                                 <option value={1}>Agregar IVA al precio</option>
                             </Form.Select>
                         </Form.Group>
                         <Form.Group>
                             <Form.Label>Porcentaje de IVA</Form.Label>
-                            <InputGroup>
-                                <Form.Control inputMode="decimal" value={orderTax} onKeyPress={decimalValidate} onChange={updateDecimal(setOrderTax)} isInvalid={Boolean(errors.orderTax)} />
-                                <InputGroup.Text>%</InputGroup.Text>
-                                <Form.Control.Feedback type="invalid">{errors.orderTax}</Form.Control.Feedback>
-                            </InputGroup>
+                            <Form.Select value={Number(orderTax || 0)} disabled={!canOverridePrice} isInvalid={Boolean(errors.orderTax)}
+                                         onChange={(event) => setOrderTax(Number(event.target.value).toFixed(2))}>
+                                {taxRateOptions.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
+                            </Form.Select>
+                            <Form.Control.Feedback type="invalid">{errors.orderTax}</Form.Control.Feedback>
+                            <Form.Text>
+                                {taxChanged ? 'IVA cambiado solo para esta línea.' : 'Viene del producto.'}
+                                {!canOverridePrice && ' Tu rol no puede cambiar el IVA.'}
+                            </Form.Text>
                         </Form.Group>
                         <Form.Group className="pos-price-unit">
                             <Form.Label>Unidad de venta</Form.Label>

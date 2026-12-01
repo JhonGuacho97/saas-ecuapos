@@ -17,6 +17,7 @@ use App\Models\SalesPayment;
 use App\Models\SmsSetting;
 use App\Models\SmsTemplate;
 use App\Services\SalePaymentAllocator;
+use App\Services\SriCatalogo;
 use App\Services\InventoryCostSnapshotService;
 use App\Services\AccountsReceivableService;
 use Carbon\Carbon;
@@ -106,6 +107,36 @@ class SaleRepository extends BaseRepository
                 'Esta venta ya tiene factura electrónica: para corregir el IVA emite una nota de crédito y una factura nueva.'
             );
         }
+    }
+
+    /**
+     * IVA elegido a mano para una línea: requiere el permiso de cambiar
+     * precios en el POS y una tarifa que exista en el SRI, para que la venta
+     * se pueda facturar después.
+     *
+     * @return array{0: int, 1: float}
+     */
+    private function manualLineTax(array $saleItem): array
+    {
+        if (! Auth::user()?->can('override_pos_price')) {
+            throw new UnprocessableEntityHttpException('No tienes permiso para cambiar el IVA de una línea.');
+        }
+
+        $taxType = (int) ($saleItem['tax_type'] ?? 0);
+        if (! in_array($taxType, [Sale::EXCLUSIVE, Sale::INCLUSIVE], true)) {
+            throw new UnprocessableEntityHttpException('Indica si el precio incluye el IVA o si se suma.');
+        }
+
+        $taxValue = (float) ($saleItem['tax_value'] ?? 0);
+        try {
+            SriCatalogo::codigoPorcentajeIva($taxValue);
+        } catch (\RuntimeException $e) {
+            throw new UnprocessableEntityHttpException(
+                "El IVA {$taxValue}% no es una tarifa del SRI. Usa 0%, 5%, 8%, 12%, 13%, 14% o 15%."
+            );
+        }
+
+        return [$taxType, $taxValue];
     }
 
     public function storeCatalogOrderSale(array $input): Sale
@@ -415,23 +446,28 @@ class SaleRepository extends BaseRepository
             throw new UnprocessableEntityHttpException('Producto no encontrado.');
         }
 
-        // IVA: igual que el precio, manda el producto y no lo que envía la
-        // pantalla (una pantalla abierta desde antes de cambiar el IVA, una
-        // venta guardada sin conexión o una petición alterada podían dejar
-        // la línea con otro IVA y llevarlo así a la factura del SRI). Las
-        // presentaciones no tienen IVA propio: usan el del producto. Al
-        // editar una línea ya guardada se conserva el IVA con que se vendió,
-        // salvo que el usuario pida expresamente "Usar IVA actual del
-        // producto" en esa línea (use_product_tax).
+        // IVA de la línea. Por defecto manda el producto y no lo que envía la
+        // pantalla (una pantalla abierta desde antes de cambiar el IVA o una
+        // venta guardada sin conexión podían dejar la línea con otro IVA sin
+        // que nadie lo eligiera). Las presentaciones usan el IVA del producto.
+        //  - tax_override: el usuario cambió a mano el IVA de esta línea. Se
+        //    respeta si tiene permiso para cambiar precios y la tarifa existe
+        //    en el SRI.
+        //  - Línea ya guardada (al editar): conserva el IVA con que se vendió,
+        //    salvo "Usar IVA actual del producto" (use_product_tax).
         $existingLine = $expectedSaleId !== null && ! empty($saleItem['sale_item_id'])
             ? SaleItem::whereKey($saleItem['sale_item_id'])->whereSaleId($expectedSaleId)->first()
             : null;
         $useProductTax = filter_var($saleItem['use_product_tax'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        unset($saleItem['use_product_tax']);
-        if ($existingLine && $useProductTax) {
+        $taxOverride = ! $this->catalogPricesIncludeTax
+            && filter_var($saleItem['tax_override'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        unset($saleItem['use_product_tax'], $saleItem['tax_override']);
+        if ($existingLine && ($useProductTax || $taxOverride)) {
             $this->assertSaleTaxEditable($existingLine->sale_id);
         }
-        if ($existingLine && ! $useProductTax && (int) $existingLine->product_id === (int) $product->id) {
+        if ($taxOverride) {
+            [$saleItem['tax_type'], $saleItem['tax_value']] = $this->manualLineTax($saleItem);
+        } elseif ($existingLine && ! $useProductTax && (int) $existingLine->product_id === (int) $product->id) {
             $saleItem['tax_type'] = (int) $existingLine->tax_type;
             $saleItem['tax_value'] = (float) ($existingLine->tax_value ?? 0);
         } else {
@@ -730,6 +766,7 @@ class SaleRepository extends BaseRepository
                     'quantity',
                     'sub_total',
                     'use_product_tax',
+                    'tax_override',
                 ]);
                 if (! is_null($saleItem['sale_item_id'])) {
                     $this->updateItem($saleItemArray, $input['warehouse_id'], $sale->id);
