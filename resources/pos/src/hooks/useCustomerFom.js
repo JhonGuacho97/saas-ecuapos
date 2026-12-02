@@ -27,7 +27,9 @@ export const useCustomerForm = ({ singleCustomer, addCustomerData, editCustomer,
         dob: customerData?.dob ? dayjs(customerData.dob).toDate() : null,
         email: customerData?.email || "",
         phone: customerData?.phone || "",
-        country: customerData?.country || "",
+        // Nuevo cliente: Ecuador por defecto. La ciudad vacía la completa
+        // el servidor con la de la sucursal.
+        country: customerData ? customerData.country || "" : "Ecuador",
         city: customerData?.city || "",
         address: customerData?.address || "",
         credit_enabled: Boolean(customerData?.credit_enabled),
@@ -56,8 +58,6 @@ export const useCustomerForm = ({ singleCustomer, addCustomerData, editCustomer,
         const e = {};
 
         if (!customerValue.name) e.name = "El nombre es obligatorio";
-        if (!customerValue.country) e.country = "El país es obligatorio";
-        if (!customerValue.city) e.city = "La ciudad es obligatoria";
         if (!customerValue.address) e.address = "La dirección es obligatoria";
         if (customerValue.credit_enabled && Number(customerValue.credit_limit) < 0) e.credit_limit = "El cupo no puede ser negativo";
         if (customerValue.credit_enabled && Number(customerValue.default_payment_terms_days) < 0) e.default_payment_terms_days = "El plazo no puede ser negativo";

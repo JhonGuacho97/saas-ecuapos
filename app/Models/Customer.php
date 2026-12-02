@@ -90,6 +90,47 @@ class Customer extends BaseModel
         'default_payment_terms_days' => 'integer',
     ];
 
+    public const DEFAULT_COUNTRY = 'Ecuador';
+
+    protected static function booted(): void
+    {
+        // La base exige ciudad y país; en el formulario son opcionales.
+        // creating/updating (no saving): así corre después de que la tienda
+        // quede asignada al cliente.
+        $completar = function (Customer $customer) {
+            if (trim((string) $customer->country) === '') {
+                $customer->country = self::DEFAULT_COUNTRY;
+            }
+            if (trim((string) $customer->city) === '') {
+                $customer->city = self::defaultCity($customer->store_id);
+            }
+        };
+        static::creating($completar);
+        static::updating($completar);
+    }
+
+    /**
+     * Ciudad de la sucursal: la predeterminada del usuario si es de esta
+     * tienda; si no, la primera sucursal de la tienda que tenga ciudad.
+     */
+    public static function defaultCity(?int $storeId): string
+    {
+        $default = auth()->user()?->defaultWarehouse;
+        if ($default && trim((string) $default->city) !== ''
+            && ($storeId === null || (int) $default->store_id === (int) $storeId)) {
+            return trim($default->city);
+        }
+
+        $city = Warehouse::query()
+            ->when($storeId !== null, fn ($query) => $query->where('store_id', $storeId))
+            ->whereNotNull('city')
+            ->where('city', '<>', '')
+            ->orderBy('id')
+            ->value('city');
+
+        return trim((string) $city) ?: 'S/N';
+    }
+
     public static $rules = [
         'identification' => 'nullable|unique:customers',
         'tipo_identificacion' => 'nullable|in:04,05,06,07,08',
@@ -100,8 +141,10 @@ class Customer extends BaseModel
         'name' => 'required',
         'email' => 'nullable|string|max:255',
         'phone' => 'nullable|string|max:50',
-        'country' => 'required',
-        'city' => 'required',
+        // Ciudad y país son opcionales: si llegan vacíos se completan al
+        // guardar (Ecuador y la ciudad de la sucursal, ver booted()).
+        'country' => 'nullable|string|max:255',
+        'city' => 'nullable|string|max:255',
         'address' => 'required',
         'dob' => 'nullable|date',
     ];

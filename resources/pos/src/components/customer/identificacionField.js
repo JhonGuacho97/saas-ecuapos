@@ -7,9 +7,9 @@ import {
 
 const longitudRequeridaPorTipo = (tipo) => (tipo === "04" ? 13 : 10);
 
-const IdentificacionField = ({ tipo, value, onChange, error, isEdit, sriLoading, onSriLookup, sriDisabled = false }) => (
+const IdentificacionField = ({ tipo, value, onChange, error, isEdit, sriLoading, onSriLookup, sriDisabled = false, required = false }) => (
     <div className="col-md-6 mb-3">
-        <label className="form-label">{labelPorTipo(tipo)}</label>
+        <label className="form-label">{labelPorTipo(tipo)}{required && <span className="required" />}</label>
         <div className="input-group">
             <input
                 type="text"

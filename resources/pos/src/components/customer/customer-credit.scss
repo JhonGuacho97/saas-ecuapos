@@ -19,3 +19,17 @@
 .customer-password-modal__notice i { color: #1769f5; font-size: 1rem; }
 .customer-password-modal__hint { margin-top: 10px; color: #7b8799; font-size: .75rem; }
 .customer-password-modal__error { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #fff0f2; color: #c43749; font-size: .78rem; font-weight: 600; }
+
+// Formulario de cliente: título de sección e "Información adicional" plegable.
+.customer-form-section { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; color: #6b7891; font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.customer-form-section i { color: #1765f3; font-size: .9rem; }
+.customer-extra { border: 1px solid #e2e8f1; border-radius: 14px; background: #fff; }
+.customer-extra.is-open { border-color: #d3def0; }
+.customer-extra__toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; border: 0; border-radius: 14px; background: transparent; color: #17243c; font-size: .9rem; font-weight: 700; text-align: left; }
+.customer-extra__toggle:hover { background: #f8fafd; }
+.customer-extra__toggle i { margin-right: 6px; color: #1765f3; }
+.customer-extra__toggle small { color: #8a95a8; font-weight: 500; }
+.customer-extra__summary { display: flex; align-items: center; gap: 8px; min-width: 0; color: #8a95a8; font-size: .78rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customer-extra__summary i { margin: 0; color: #8a95a8; }
+.customer-extra__body { margin: 0; padding: 14px 4px 14px; border-top: 1px solid #edf1f6; }
+@media (max-width: 575px) { .customer-extra__summary { display: none; } }

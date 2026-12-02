@@ -23,10 +23,12 @@ class OfflineCustomerSyncController extends AppBaseController
             'tipo_identificacion' => ['nullable', 'in:04,05,06,07,08'],
             'es_consumidor_final' => ['nullable', 'boolean'],
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255'],
-            'phone' => ['required', 'numeric'],
-            'country' => ['required', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:255'],
+            // Correo, teléfono, ciudad y país son opcionales, igual que al
+            // crear el cliente en línea (ciudad y país se completan al guardar).
+            'email' => ['nullable', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'country' => ['nullable', 'string', 'max:255'],
+            'city' => ['nullable', 'string', 'max:255'],
             'address' => ['required', 'string'],
             'dob' => ['nullable', 'date'],
         ]);
@@ -54,7 +56,7 @@ class OfflineCustomerSyncController extends AppBaseController
                 }
             }
 
-            $emailMatch = Customer::where('store_id', $storeId)
+            $emailMatch = empty($input['email']) ? null : Customer::where('store_id', $storeId)
                 ->where('email', $input['email'])
                 ->lockForUpdate()
                 ->first();
@@ -77,7 +79,10 @@ class OfflineCustomerSyncController extends AppBaseController
             } catch (QueryException $exception) {
                 $raced = Customer::where('store_id', $storeId)
                     ->where(function ($query) use ($input) {
-                        $query->where('email', $input['email']);
+                        $query->whereRaw('1 = 0');
+                        if (! empty($input['email'])) {
+                            $query->orWhere('email', $input['email']);
+                        }
                         if ($input['identification']) {
                             $query->orWhere('identification', $input['identification']);
                         }
