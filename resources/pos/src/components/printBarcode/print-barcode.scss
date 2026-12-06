@@ -1,0 +1,625 @@
+$blabel-navy: #071a45;
+$blabel-blue: #1765f3;
+$blabel-sky: #eaf1ff;
+$blabel-line: #e3e8f0;
+$blabel-muted: #5b6475;
+
+.blabels {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 1.25rem;
+    align-items: start;
+
+    @media (max-width: 1199px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    &__side {
+        display: grid;
+        gap: 1.25rem;
+        min-width: 0;
+    }
+
+    &__card {
+        background: #fff;
+        border: 1px solid $blabel-line;
+        border-radius: 14px;
+        padding: 1.25rem;
+        min-width: 0;
+    }
+
+    &__title {
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: $blabel-navy;
+        margin: 0 0 0.75rem;
+    }
+
+    &__search {
+        position: relative;
+
+        > .bi {
+            position: absolute;
+            left: 0.85rem;
+            top: 0.7rem;
+            font-size: 1.1rem;
+            color: $blabel-muted;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .psearch input {
+            width: 100%;
+            height: 2.75rem;
+            padding: 0 0.9rem 0 2.6rem;
+            border: 1px solid $blabel-line;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            outline: none;
+
+            &:focus {
+                border-color: $blabel-blue;
+                box-shadow: 0 0 0 3px rgba($blabel-blue, 0.15);
+            }
+        }
+    }
+
+    &__shortcuts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.65rem;
+
+        .bi {
+            margin-right: 0.2rem;
+        }
+    }
+
+    &__lines {
+        list-style: none;
+        margin: 0.75rem 0 0;
+        padding: 0;
+        max-height: 22rem;
+        overflow-y: auto;
+
+        li {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.65rem 0.25rem;
+            border-bottom: 1px solid $blabel-line;
+            border-radius: 8px;
+
+            // Al escanear un producto que ya estaba, su fila se ilumina.
+            &.is-flash {
+                animation: blabels-flash 0.9s ease-out;
+            }
+        }
+    }
+
+    &__product {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    &__pname {
+        font-weight: 500;
+        color: #1b2437;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__variant {
+        display: inline-block;
+        margin-left: 0.4rem;
+        padding: 0 0.4rem;
+        border-radius: 6px;
+        background: $blabel-sky;
+        color: $blabel-blue;
+        font-size: 0.75rem;
+        font-weight: 600;
+        vertical-align: 1px;
+    }
+
+    &__meta {
+        font-size: 0.78rem;
+        color: $blabel-muted;
+    }
+
+    &__qty {
+        display: flex;
+        align-items: center;
+        border: 1px solid $blabel-line;
+        border-radius: 9px;
+        overflow: hidden;
+        flex: 0 0 auto;
+
+        button {
+            width: 2rem;
+            height: 2rem;
+            border: 0;
+            background: #f7f9fd;
+            color: $blabel-navy;
+            font-size: 1rem;
+            line-height: 1;
+
+            &:hover {
+                background: $blabel-sky;
+            }
+        }
+
+        input {
+            width: 3.2rem;
+            height: 2rem;
+            border: 0;
+            text-align: center;
+            font-weight: 600;
+            color: $blabel-navy;
+            -moz-appearance: textfield;
+
+            &::-webkit-outer-spin-button,
+            &::-webkit-inner-spin-button {
+                -webkit-appearance: none;
+                margin: 0;
+            }
+
+            &:focus {
+                outline: none;
+                background: $blabel-sky;
+            }
+        }
+    }
+
+    &__remove {
+        border: 0;
+        background: transparent;
+        color: #9aa3b5;
+        padding: 0.25rem;
+        border-radius: 6px;
+
+        &:hover {
+            color: #e5484d;
+            background: #fdeeee;
+        }
+    }
+
+    &__empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 2rem 1rem 1.25rem;
+        color: $blabel-muted;
+        text-align: center;
+
+        .bi {
+            font-size: 1.75rem;
+            color: #b6c2da;
+        }
+    }
+
+    &__total {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 0.75rem;
+        font-size: 0.85rem;
+        color: $blabel-muted;
+
+        strong {
+            color: $blabel-navy;
+        }
+    }
+
+    &__group {
+        margin: 0.25rem 0 0.4rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: $blabel-muted;
+    }
+
+    &__chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-bottom: 0.6rem;
+    }
+
+    &__chip {
+        border: 1px solid $blabel-line;
+        background: #fff;
+        color: #3b4559;
+        border-radius: 8px;
+        padding: 0.35rem 0.7rem;
+        font-size: 0.82rem;
+        line-height: 1.2;
+        transition: background 0.12s, border-color 0.12s;
+
+        &:hover {
+            border-color: #c5d3ee;
+        }
+
+        &:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        &.is-on {
+            border-color: $blabel-blue;
+            background: $blabel-sky;
+            color: $blabel-blue;
+            font-weight: 500;
+        }
+    }
+
+    &__hint {
+        display: block;
+        margin: 0.25rem 0 0;
+        font-size: 0.8rem;
+        color: $blabel-muted;
+    }
+
+    &__skip,
+    &__select {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0.75rem 0 0;
+        font-size: 0.85rem;
+        color: #3b4559;
+
+        input {
+            width: 4rem;
+            height: 2rem;
+            border: 1px solid $blabel-line;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        span {
+            font-size: 0.8rem;
+            color: $blabel-muted;
+        }
+
+        select {
+            width: auto;
+            min-width: 12rem;
+        }
+    }
+
+    &__preview {
+        @media (min-width: 1200px) {
+            position: sticky;
+            top: 5.5rem;
+        }
+    }
+
+    &__phead {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
+
+    &__canvas {
+        background: #f1f4f9;
+        border-radius: 10px;
+        padding: 1rem;
+        min-height: 16rem;
+    }
+
+    &__sample {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1rem;
+        padding: 1.5rem 0;
+
+        .blabel {
+            box-shadow: 0 1px 3px rgba(7, 26, 69, 0.12);
+        }
+
+        p {
+            margin: 0;
+            font-size: 0.85rem;
+            color: $blabel-muted;
+            text-align: center;
+        }
+    }
+
+    &__roll {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+
+        .blabel {
+            box-shadow: 0 1px 3px rgba(7, 26, 69, 0.12);
+        }
+    }
+
+    &__sheet {
+        display: flex;
+        justify-content: center;
+
+        .blabel-page {
+            box-shadow: 0 2px 8px rgba(7, 26, 69, 0.15);
+        }
+
+        .blabel {
+            outline: 1px dashed #d5dcea;
+            outline-offset: -1px;
+        }
+    }
+
+    &__more {
+        margin: 0.75rem 0 0;
+        text-align: center;
+        font-size: 0.85rem;
+        color: $blabel-muted;
+    }
+
+    &__pager {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 0.75rem;
+        font-size: 0.85rem;
+        color: #3b4559;
+    }
+
+    &__print-source {
+        display: none;
+    }
+}
+
+@keyframes blabels-flash {
+    0% {
+        background: #cfe0ff;
+    }
+
+    100% {
+        background: transparent;
+    }
+}
+
+.bpurchases {
+    &__search {
+        position: relative;
+
+        .bi {
+            position: absolute;
+            left: 0.85rem;
+            top: 0.75rem;
+            color: $blabel-muted;
+        }
+
+        input {
+            width: 100%;
+            height: 2.6rem;
+            padding: 0 0.9rem 0 2.4rem;
+            border: 1px solid $blabel-line;
+            border-radius: 10px;
+            outline: none;
+
+            &:focus {
+                border-color: $blabel-blue;
+                box-shadow: 0 0 0 3px rgba($blabel-blue, 0.15);
+            }
+        }
+    }
+
+    &__hint {
+        margin: 0.5rem 0 0.75rem;
+        font-size: 0.8rem;
+        color: $blabel-muted;
+    }
+
+    &__state {
+        padding: 2rem 1rem;
+        text-align: center;
+        color: $blabel-muted;
+    }
+
+    &__list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 26rem;
+        overflow-y: auto;
+        transition: opacity 0.15s;
+
+        &.is-loading {
+            opacity: 0.55;
+        }
+
+        button {
+            width: 100%;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto auto 6.5rem auto;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.7rem 0.75rem;
+            border: 0;
+            border-bottom: 1px solid $blabel-line;
+            background: transparent;
+            text-align: left;
+            border-radius: 8px;
+
+            &:hover,
+            &:focus-visible {
+                background: $blabel-sky;
+                outline: none;
+            }
+
+            > .bi {
+                color: #9aa3b5;
+            }
+
+            @media (max-width: 575px) {
+                grid-template-columns: minmax(0, 1fr) auto;
+
+                .bpurchases__date,
+                .bpurchases__status,
+                > .bi {
+                    display: none;
+                }
+            }
+        }
+    }
+
+    &__main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    &__ref {
+        font-weight: 600;
+        color: $blabel-navy;
+    }
+
+    &__supplier {
+        font-size: 0.82rem;
+        color: $blabel-muted;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__date {
+        font-size: 0.85rem;
+        color: #3b4559;
+    }
+
+    &__status {
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+
+        &.is-received {
+            background: #e3f6ec;
+            color: #12784a;
+        }
+
+        &.is-pending {
+            background: #fff3dc;
+            color: #9a5b00;
+        }
+
+        &.is-ordered {
+            background: $blabel-sky;
+            color: $blabel-blue;
+        }
+    }
+
+    &__count {
+        display: flex;
+        flex-direction: column;
+        text-align: right;
+        font-size: 0.85rem;
+        color: #3b4559;
+
+        small {
+            color: $blabel-muted;
+        }
+    }
+}
+
+// La etiqueta en sí: misma pieza en la vista previa y en la impresión.
+.blabel-page {
+    position: relative;
+    overflow: hidden;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+.blabel {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: hidden;
+    background: #fff;
+    color: #000;
+    font-family: Arial, Helvetica, sans-serif;
+    line-height: 1.15;
+    text-align: center;
+
+    &__company {
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        font-size: 0.85em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    &__name {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+    }
+
+    &__bars {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        align-items: stretch;
+        justify-content: center;
+        padding: 0.7mm 0 0.4mm;
+    }
+
+    // Las barras no llegan al borde: el lector necesita un margen en
+    // blanco a cada lado para leerlas.
+    &__svg {
+        width: 86%;
+        height: 100%;
+
+        svg {
+            display: block;
+        }
+    }
+
+    &__nocode {
+        align-self: center;
+        font-size: 0.8em;
+        color: #777;
+    }
+
+    &__footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1mm;
+        white-space: nowrap;
+
+        &--single {
+            justify-content: center;
+        }
+    }
+
+    &__code {
+        font-size: 0.85em;
+        letter-spacing: 0.03em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    &__price {
+        font-weight: 700;
+        font-size: 1.1em;
+    }
+}

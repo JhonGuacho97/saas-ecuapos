@@ -50,6 +50,7 @@
         "fortawesome": "^0.0.1-security",
         "history": "^5.0.0",
         "html2canvas": "^1.4.1",
+        "jsbarcode": "^3.12.3",
         "mini-css-extract-plugin": "^2.5.3",
         "prop-types": "^15.8.1",
         "react-bootstrap": "^2.1.2",

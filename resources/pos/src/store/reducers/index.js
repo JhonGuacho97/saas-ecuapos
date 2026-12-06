@@ -43,7 +43,6 @@ import purchaseReturnDetailsReducers from './purchaseReturnDetailsReducres';
 import warehouseReportReducer from './warehouseReportReducer';
 import resetOptionReducer from './resetOptionReducer';
 import dateReducer from './dateReducres';
-import printQuantity from './printQuantity';
 import stockReportReducer from './stockReportReducres';
 import productQuantityReport from './productQuantityReport';
 import topSellingReportReducer from './topSellingReportReducer';
@@ -157,7 +156,6 @@ export default combineReducers({
     warehouseReportData: warehouseReportReducer,
     resetOption: resetOptionReducer,
     dates: dateReducer,
-    printQuantity: printQuantity,
     stockReports: stockReportReducer,
     productQuantityReport: productQuantityReport,
     topSellingReport: topSellingReportReducer,
