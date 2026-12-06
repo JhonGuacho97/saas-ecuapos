@@ -3,11 +3,13 @@
 namespace App\Exports\Concerns;
 
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Estilo común de los Excel del POS: encabezado con el negocio y los
@@ -24,6 +26,9 @@ trait StylesReportSheets
     protected string $muted = '5B6475';
 
     protected string $moneyFormat = '"$"#,##0.00';
+    /** Montos que pueden ser negativos (utilidades): la pérdida sale en rojo. */
+    protected string $signedMoneyFormat = '"$"#,##0.00;[Red]-"$"#,##0.00';
+    protected string $percentFormat = '0.0%;[Red]-0.0%';
     protected string $dateFormat = 'dd/mm/yyyy';
 
     /** Texto siempre como texto: un nombre que empiece con "=" no se vuelve fórmula. */
@@ -109,5 +114,15 @@ trait StylesReportSheets
         $this->text($sheet, "A{$row}", $message);
         $sheet->mergeCells("A{$row}:{$lastColumn}{$row}");
         $sheet->getStyle("A{$row}")->getFont()->setItalic(true)->getColor()->setRGB($this->muted);
+    }
+
+    abstract public function build(): Spreadsheet;
+
+    public function writeTo(string $absolutePath): void
+    {
+        if (! is_dir(dirname($absolutePath))) {
+            mkdir(dirname($absolutePath), 0775, true);
+        }
+        (new Xlsx($this->build()))->save($absolutePath);
     }
 }

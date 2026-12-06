@@ -11,11 +11,12 @@ import { Filters, dateFormat } from "../../../constants";
 import { fetchProfitAndLossReports } from "../../../store/action/profitAndLossReportAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { fetchAllWarehouses } from "../../../store/action/warehouseAction";
+import { downloadExcel } from "../../../store/action/downloadReportAction";
 import "./profit-loss-report.scss";
 
 const COLORS = ["#2563eb", "#8b5cf6", "#14b8a6", "#f59e0b", "#ec4899", "#64748b"];
 
-const ProfitLossReport = ({ fetchFrontSetting, fetchProfitAndLossReports, fetchAllWarehouses, frontSetting, profitAndLossReport = {}, warehouses = [], allConfigData, isLoading }) => {
+const ProfitLossReport = ({ fetchFrontSetting, fetchProfitAndLossReports, fetchAllWarehouses, downloadExcel, frontSetting, profitAndLossReport = {}, warehouses = [], allConfigData, isLoading }) => {
     const startMonth = dayjs().startOf("month").format(dateFormat.NATIVE);
     const today = dayjs().format(dateFormat.NATIVE);
     const [period, setPeriod] = useState({ start_date: startMonth, end_date: today });
@@ -52,11 +53,11 @@ const ProfitLossReport = ({ fetchFrontSetting, fetchProfitAndLossReports, fetchA
 
     const expenseOption = useMemo(() => ({ color: COLORS, tooltip: { trigger: "item", formatter: ({ name, value, percent }) => `${name}<br/>${money(value)} · ${percent}%` }, series: [{ type: "pie", radius: ["62%", "84%"], center: ["50%", "50%"], label: { show: false }, data: (report.expense_breakdown || []).map((row) => ({ name: row.name, value: row.amount })) }] }), [report.expense_breakdown, currency, allConfigData]);
 
-    const downloadCsv = () => {
-        const rows = [["REPORTE DE PÉRDIDAS Y GANANCIAS"], ["Período", `${period.start_date} al ${period.end_date}`], [], ["RESUMEN", "VALOR"], ["Ventas netas", report.net_sales], ["Costo de mercadería", report.cost_of_goods_sold], ["Utilidad bruta", report.gross_profit], ["Gastos", report.expenses], ["Utilidad neta", report.net_profit], [], ["PRODUCTO", "CATEGORÍA", "CANTIDAD", "VENTAS", "COSTO", "UTILIDAD", "MARGEN %"], ...(report.product_profitability || []).map((row) => [row.name, row.category, row.quantity, row.revenue, row.cost, row.profit, row.margin_percent])];
-        const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
-        const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-        const link = document.createElement("a"); link.href = url; link.download = `perdidas-ganancias-${period.start_date}-${period.end_date}.csv`; link.click(); URL.revokeObjectURL(url);
+    // El Excel lo arma el servidor con los mismos cálculos de la pantalla.
+    const downloadXlsx = () => {
+        const params = new URLSearchParams({ start_date: period.start_date, end_date: period.end_date });
+        if (warehouseId) params.set("warehouse_id", warehouseId);
+        downloadExcel(`profit-loss-report-excel?${params.toString()}`, "profit_loss_excel_url");
     };
 
     const quality = report.cost_quality || {};
@@ -66,7 +67,7 @@ const ProfitLossReport = ({ fetchFrontSetting, fetchProfitAndLossReports, fetchA
     return <MasterLayout><TopProgressBar /><TabTitle title={placeholderText("profit-loss.reports.title")} />
         <div className="pl-report">
             <header className="pl-report__header"><div><span className="pl-report__eyebrow">RENTABILIDAD</span><h1>Pérdidas y ganancias</h1><p>Entiende qué vendes, cuánto cuesta y qué utilidad conserva el negocio.</p></div>
-                <div className="pl-report__actions"><div className="pl-report__warehouse"><span>Sucursal</span><select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Todas las sucursales</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div><DateRangePicker onDateSelector={onDateSelector} isProfitReport selectDate={period} /><button className="pl-report__export" type="button" onClick={downloadCsv} disabled={isLoading}><i className="bi bi-download" /> Exportar CSV</button></div>
+                <div className="pl-report__actions"><div className="pl-report__warehouse"><span>Sucursal</span><select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Todas las sucursales</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div><DateRangePicker onDateSelector={onDateSelector} isProfitReport selectDate={period} /><button className="pl-report__export" type="button" onClick={downloadXlsx} disabled={isLoading}><i className="bi bi-file-earmark-excel" /> Exportar Excel</button></div>
             </header>
             {quality.status && quality.status !== "exact" && <div className="pl-report__quality"><span className="pl-report__quality-icon"><i className="bi bi-info-circle" /></span><div><strong>Costos históricos estimados</strong><span>{quality.estimated_lines} de {quality.total_lines} líneas antiguas usan el costo reconstruido durante la actualización. Las ventas nuevas conservarán su costo exacto.</span></div></div>}
             <section className="pl-report__kpis">{kpis.map((item) => { const delta = comparison[item.key]; const improved = item.inverse ? Number(delta?.percent || 0) <= 0 : Number(delta?.percent || 0) >= 0; return <article className={`pl-kpi pl-kpi--${item.tone}`} key={item.key}><div className="pl-kpi__top"><span>{item.label}</span><span className="pl-kpi__dot" /></div><strong>{money(item.value)}</strong><div className="pl-kpi__foot"><span>{item.help}</span>{delta && <span className={improved ? "is-positive" : "is-negative"}>{Number(delta.percent) >= 0 ? "↑" : "↓"} {Math.abs(Number(delta.percent)).toFixed(1)}%</span>}</div></article>; })}</section>
@@ -89,4 +90,4 @@ const BridgeRow = ({ label, formatted, tone }) => <div className="pl-bridge__row
 const Operation = ({ label, value, detail }) => <article><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</article>;
 const EmptyState = ({ text }) => <div className="pl-empty"><i className="bi bi-bar-chart" /><span>{text}</span></div>;
 const mapStateToProps = ({ frontSetting, profitAndLossReport, warehouses, allConfigData, isLoading }) => ({ frontSetting, profitAndLossReport, warehouses, allConfigData, isLoading });
-export default connect(mapStateToProps, { fetchProfitAndLossReports, fetchFrontSetting, fetchAllWarehouses })(ProfitLossReport);
+export default connect(mapStateToProps, { fetchProfitAndLossReports, fetchFrontSetting, fetchAllWarehouses, downloadExcel })(ProfitLossReport);

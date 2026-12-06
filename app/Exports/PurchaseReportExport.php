@@ -13,7 +13,6 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Excel del Informe de compras: hoja "Compras" (resumen, detalle y total),
@@ -58,15 +57,6 @@ class PurchaseReportExport
         $status = (int) ($filters['status'] ?? 0);
         $this->status = array_key_exists($status, self::STATUS_LABELS) ? $status : null;
         $this->search = trim((string) ($filters['search'] ?? ''));
-    }
-
-    /** Escribe el archivo en la ruta dada (en el SaaS, dentro del disco privado de la tienda). */
-    public function writeTo(string $absolutePath): void
-    {
-        if (! is_dir(dirname($absolutePath))) {
-            mkdir(dirname($absolutePath), 0775, true);
-        }
-        (new Xlsx($this->build()))->save($absolutePath);
     }
 
     public function build(): Spreadsheet

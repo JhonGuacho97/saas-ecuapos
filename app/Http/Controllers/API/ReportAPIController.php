@@ -7,6 +7,7 @@ use App\Exports\ProductPurchaseReportExport;
 use App\Exports\ProductPurchaseReturnReportExport;
 use App\Exports\ProductSaleReportExport;
 use App\Exports\ProductSaleReturnReportExport;
+use App\Exports\ProfitLossReportExport;
 use App\Exports\PurchaseReportExport;
 use App\Exports\PurchaseReturnWarehouseReportExport;
 use App\Exports\PurchasesWarehouseReportExport;
@@ -638,6 +639,40 @@ class ReportAPIController extends AppBaseController
             'Profit loss report info retrieved successfully'
         );
 
+    }
+
+    public function getProfitLossReportExcel(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
+        ]);
+        $warehouseId = ! empty($validated['warehouse_id']) ? (int) $validated['warehouse_id'] : null;
+        if ($warehouseId) {
+            $this->authorizeWarehouseAccess($warehouseId);
+        }
+        $user = Auth::user();
+
+        $report = app(ProfitLossReportService::class)->generate(
+            $validated['start_date'],
+            $validated['end_date'],
+            $this->currentStoreId(),
+            $warehouseId
+        );
+
+        // Un archivo por usuario dentro de la carpeta privada de la tienda.
+        $filename = 'perdidas-ganancias-'.Auth::id().'.xlsx';
+        (new ProfitLossReportExport(
+            $report,
+            (string) (getSettingValue('company_name') ?: 'EcuaPOS'),
+            trim(($user?->first_name ?? '').' '.($user?->last_name ?? '')),
+            $warehouseId ? Warehouse::whereKey($warehouseId)->value('name') : null,
+        ))->writeTo(Storage::disk('tenant_private')->path(tenantMediaPath('excel/'.$filename)));
+
+        return $this->sendResponse([
+            'profit_loss_excel_url' => url('/api/tenant-files/excel/'.$filename),
+        ], 'Profit loss report excel generated successfully');
     }
 
     public function getCustomerReport(Request $request)
