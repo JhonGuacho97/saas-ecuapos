@@ -169,6 +169,10 @@
     border-bottom: 1px solid var(--report-border);
     background: #fff;
 }
+/* La tabla alinea su barra a la derecha: la búsqueda va al borde izquierdo
+   y los botones (filtro, PDF, Excel, fecha) al derecho. */
+.report-workspace__panel .data-table header { justify-content: space-between !important; }
+.report-workspace__panel .data-table header > .searchBox + div { flex: 1 1 auto; width: auto; max-width: none; }
 .report-workspace__panel .data-table header > .searchBox { flex: 0 1 360px; width: 100%; max-width: 360px; margin: 0 !important; padding: 0; }
 .report-workspace__panel .data-table header > .searchBox > div { width: 100% !important; }
 .report-workspace__panel .data-table header > .searchBox .form-control { height: 43px; border: 1px solid #dde5ef; border-radius: 11px; background: #f8faff; box-shadow: none; font-size: 12px; }

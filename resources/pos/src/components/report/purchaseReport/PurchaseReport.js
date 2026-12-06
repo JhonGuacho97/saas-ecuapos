@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { connect } from "react-redux";
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -42,6 +42,7 @@ const PurchaseReport = (props) => {
     } = props;
 
     const [isWarehouseValue, setIsWarehouseValue] = useState(false);
+    const lastFilter = useRef({});
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
@@ -49,7 +50,18 @@ const PurchaseReport = (props) => {
 
     useEffect(() => {
         if (isWarehouseValue === true) {
-            downloadExcel(`total-purchase-report-excel?start_date=${dates.start_date ?? null}&end_date=${dates.end_date ?? null}`, 'total_purchase_excel_url', () => setIsWarehouseValue(false));
+            // El Excel usa los mismos filtros que la tabla: fechas, estado y búsqueda.
+            const filter = lastFilter.current;
+            const params = new URLSearchParams();
+            const startDate = filter.start_date ?? dates.start_date;
+            const endDate = filter.end_date ?? dates.end_date;
+            if (startDate && endDate) {
+                params.set("start_date", startDate);
+                params.set("end_date", endDate);
+            }
+            if (filter.status && filter.status !== "0") params.set("status", filter.status);
+            if (filter.search) params.set("search", filter.search);
+            downloadExcel(`total-purchase-report-excel?${params.toString()}`, 'total_purchase_excel_url', () => setIsWarehouseValue(false));
             setIsWarehouseValue(false);
         }
     }, [isWarehouseValue]);
@@ -199,6 +211,7 @@ const PurchaseReport = (props) => {
     ];
 
     const onChange = (filter) => {
+        lastFilter.current = filter || {};
         fetchAllSuppliers();
         fetchAllWarehouses();
         fetchPurchases(filter, true);

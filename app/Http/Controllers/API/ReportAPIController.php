@@ -107,7 +107,28 @@ class ReportAPIController extends AppBaseController
 
     public function getPurchaseReportExcel(Request $request): JsonResponse
     {
-        return $this->storeExcelReport(new PurchaseReportExport, 'purchases-report-excel.xlsx', 'total_purchase_excel_url', 'Purchase Report retrieved successfully');
+        $filters = $request->validate([
+            'start_date' => ['nullable', 'string', 'max:20'],
+            'end_date' => ['nullable', 'string', 'max:20'],
+            'status' => ['nullable', 'string', 'max:5'],
+            'search' => ['nullable', 'string', 'max:120'],
+        ]);
+        $user = Auth::user();
+
+        // Un archivo por usuario dentro de la carpeta privada de la tienda:
+        // dos cajeros descargando a la vez no se pisan el informe.
+        $filename = 'informe-compras-'.Auth::id().'.xlsx';
+        (new PurchaseReportExport(
+            $filters,
+            $this->currentStoreId(),
+            $this->restrictedWarehouseId(),
+            (string) (getSettingValue('company_name') ?: 'EcuaPOS'),
+            trim(($user?->first_name ?? '').' '.($user?->last_name ?? '')),
+        ))->writeTo(Storage::disk('tenant_private')->path(tenantMediaPath('excel/'.$filename)));
+
+        return $this->sendResponse([
+            'total_purchase_excel_url' => url('/api/tenant-files/excel/'.$filename),
+        ], 'Purchase Report retrieved successfully');
     }
 
     public function getSellingProductReportExcel(): JsonResponse
