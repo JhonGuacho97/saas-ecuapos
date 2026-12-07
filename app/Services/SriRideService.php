@@ -154,7 +154,7 @@ class SriRideService
      * logo "de branding general" sin saber que también alimentaba el
      * comprobante fiscal.
      */
-    private function obtenerLogoBase64(array $sriConfig, ?int $storeId = null): string
+    public function obtenerLogoBase64(array $sriConfig, ?int $storeId = null): string
     {
         $logoUrl = $sriConfig['logo_url'] ?? '';
         if (empty($logoUrl)) {
@@ -164,7 +164,8 @@ class SriRideService
         $urlPath = ltrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $urlPath), DIRECTORY_SEPARATOR);
         $logoPath = public_path($urlPath);
 
-        if (!file_exists($logoPath)) {
+        // Sin logo la ruta queda en la carpeta public: solo sirve un archivo.
+        if ($urlPath === '' || !is_file($logoPath)) {
             return '';
         }
 

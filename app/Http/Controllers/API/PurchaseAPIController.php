@@ -13,11 +13,13 @@ use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Repositories\PurchaseRepository;
+use App\Services\PurchasePdfService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Exception;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -165,22 +167,17 @@ class PurchaseAPIController extends AppBaseController
     public function pdfDownload(Purchase $purchase): JsonResponse
     {
         $this->authorizeWarehouseAccess($purchase->warehouse_id);
-        $purchase = $purchase->load(
-            'purchaseItems.product',
-            'purchaseItems.productPresentation.variationType',
-            'supplier'
+        $user = Auth::user();
+        $pdf = app(PurchasePdfService::class)->render(
+            $purchase,
+            trim(($user?->first_name ?? '').' '.($user?->last_name ?? ''))
         );
 
         $data = [];
         $path = tenantMediaPath('pdf/Purchase-'.$purchase->reference_code.'.pdf');
         $disk = Storage::disk('tenant_private');
         $disk->delete($path);
-
-        $pdf = PDF::loadView('pdf.purchase-pdf', compact('purchase'))->setOption([
-            'tempDir' => public_path(),
-            'chroot' => public_path(),
-        ]);
-        $disk->put($path, $pdf->output());
+        $disk->put($path, $pdf);
         $data['purchase_pdf_url'] = tenantPrivateDownloadUrl('pdf/'.basename($path));
 
         return $this->sendResponse($data, 'pdf retrieved Successfully');
