@@ -50,7 +50,6 @@ const ProductKits = lazyWithRetry(() => import(/* webpackChunkName: "product" */
 // Configuración.
 const Settings = lazyWithRetry(() => import(/* webpackChunkName: "settings" */ "./components/settings/Settings"), "Settings");
 const Prefixes = lazyWithRetry(() => import(/* webpackChunkName: "settings" */ "./components/settings/Prefixes"), "Prefixes");
-const MailSettings = lazyWithRetry(() => import(/* webpackChunkName: "settings" */ "./components/settings/MailSettings"), "MailSettings");
 
 // Gastos.
 const ExpenseCategory = lazyWithRetry(() => import(/* webpackChunkName: "expense" */ "./components/expense-category/ExpenseCategory"), "ExpenseCategory");
@@ -368,11 +367,6 @@ export const route = [
     {
         path: "prefixes",
         ele: <Prefixes />,
-        permission: Permissions.MANAGE_SETTING,
-    },
-    {
-        path: "mail-settings",
-        ele: <MailSettings />,
         permission: Permissions.MANAGE_SETTING,
     },
     {

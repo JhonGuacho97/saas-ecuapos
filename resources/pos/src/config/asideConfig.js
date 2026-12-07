@@ -436,12 +436,11 @@ export default [
         title: "sidebar.item.advanced",
         name: "advanced",
         fontIcon: <FontAwesomeIcon icon={faGear} />,
-        to: "/app/mail-settings",
+        to: "/app/email-templates",
         class: "d-flex",
         is_submenu: "true",
         permission: Permissions.MANAGE_SETTING,
         subPath: {
-            mailSettingsSubPath: "/app/mail-settings",
             emailTemplateSubPath: "/app/email-templates",
             smsTemplateSubPath: "/app/sms-templates",
             smsApiSubPath: "/app/sms-api",
@@ -449,13 +448,6 @@ export default [
             languagesSubPath: "/app/languages",
         },
         subMenu: [
-            {
-                title: "sidebar.item.mail-settings",
-                name: "mail settings",
-                to: "/app/mail-settings",
-                class: "d-flex",
-                permission: Permissions.MANAGE_SETTING,
-            },
             {
                 title: "sidebar.item.email-templates",
                 name: "email-templates",

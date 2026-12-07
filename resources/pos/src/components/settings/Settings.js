@@ -24,6 +24,18 @@ import HeaderTitle from "../header/HeaderTitle";
 import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
 import dateFormatOptions from "./dateFormatOptions.json";
 import "./settings.scss";
+import { addToast } from "../../store/action/toastAction";
+import { toastType } from "../../constants";
+
+// Sección del formulario donde está cada campo obligatorio.
+const FIELD_SECTIONS = {
+    default_customer: "settings-operation",
+    default_warehouse: "settings-operation",
+    country: "settings-location",
+    state: "settings-location",
+    city: "settings-location",
+    address: "settings-location",
+};
 
 const Settings = (props) => {
     const {
@@ -34,6 +46,7 @@ const Settings = (props) => {
         fetchAllWarehouses,
         warehouses,
         editSetting,
+        addToast,
         currencies,
         settings,
         fetchState,
@@ -607,10 +620,6 @@ const Settings = (props) => {
             errorss["footer"] = getFormattedMessage(
                 "settings.system-settings.input.footer.validate.label"
             );
-        } else if (!settingValue["default_language"]) {
-            errorss["default_language"] = getFormattedMessage(
-                "settings.system-settings.select.default-language.validate.label"
-            );
         } else if (!settingValue["default_customer"]) {
             errorss["default_customer"] = getFormattedMessage(
                 "settings.system-settings.select.default-customer.validate.label"
@@ -630,55 +639,11 @@ const Settings = (props) => {
             errorss["address"] = getFormattedMessage(
                 "settings.system-settings.select.address.valid.validate.label"
             );
-        } else if (!settingValue["sms_gateway"]) {
-            errorss["sms_gateway"] = getFormattedMessage(
-                "settings.sms-configuration.select.sms-gateway.validate.label"
-            );
-        } else if (!settingValue["twillo_sid"]) {
-            errorss["twillo_sid"] = getFormattedMessage(
-                "settings.sms-configuration.input.twilio-sid.validate.label"
-            );
-        } else if (!settingValue["twillo_token"]) {
-            errorss["twillo_token"] = getFormattedMessage(
-                "settings.sms-configuration.input.twilio-token.validate.label"
-            );
-        } else if (!settingValue["twillo_from"]) {
-            errorss["twillo_from"] = getFormattedMessage(
-                "settings.sms-configuration.select.twilio-from.validate.label"
-            );
-        } else if (!settingValue["smtp_host"]) {
-            errorss["smtp_host"] = getFormattedMessage(
-                "settings.smtp-configuration.input.host.validate.label"
-            );
-        } else if (!settingValue["smtp_port"]) {
-            errorss["smtp_port"] = getFormattedMessage(
-                "settings.smtp-configuration.input.port.validate.label"
-            );
-        } else if (!settingValue["smtp_username"]) {
-            errorss["smtp_username"] = getFormattedMessage(
-                "settings.smtp-configuration.input.username.validate.label"
-            );
-        } else if (!settingValue["smtp_password"]) {
-            errorss["smtp_password"] = getFormattedMessage(
-                "settings.smtp-configuration.input.password.validate.label"
-            );
-        } else if (!settingValue["smtp_Encryption"]) {
-            errorss["smtp_Encryption"] = getFormattedMessage(
-                "settings.smtp-configuration.input.encryption.validate.label"
-            );
         } else if (!settingValue["city"]) {
             errorss["city"] = getFormattedMessage(
-                "settings.system-settings.input.footer.validate.label"
+                "globally.input.city.validate.label"
             );
-        } else if (!settingValue["postCode"]) {
-            errorss["postCode"] = getFormattedMessage(
-                "settings.system-settings.select.postcode.validate.label"
-            );
-        }
-        // else if (settingValue['postCode'].length > 8) {
-        //     errorss['postCode'] = getFormattedMessage("settings.system-settings.select.postcode.validate.length.label");
-        // }
-        else if (!settingValue["country"]) {
+        } else if (!settingValue["country"]) {
             errorss["country"] = getFormattedMessage(
                 "settings.system-settings.select.country.validate.label"
             );
@@ -690,6 +655,13 @@ const Settings = (props) => {
             isValid = true;
         }
         setErrors(errorss);
+        if (!isValid) {
+            // El error también se avisa arriba y se lleva a su sección: si
+            // el campo no está a la vista, parecía que Guardar no hacía nada.
+            const field = Object.keys(errorss)[0];
+            addToast({ text: errorss[field], type: toastType.ERROR });
+            scrollToSettingsSection(FIELD_SECTIONS[field] || "settings-identity");
+        }
         return isValid;
     };
 
@@ -1316,4 +1288,5 @@ export default connect(mapStateToProps, {
     fetchAllWarehouses,
     editSetting,
     fetchState,
+    addToast,
 })(Settings);

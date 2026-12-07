@@ -48,7 +48,6 @@ export const routePermissions = [
     { path: "adjustments/:id", permission: Permissions.MANAGE_ADJUSTMENTS },
     { path: "settings", permission: Permissions.MANAGE_SETTING },
     { path: "prefixes", permission: Permissions.MANAGE_SETTING },
-    { path: "mail-settings", permission: Permissions.MANAGE_SETTING },
     { path: "expense-categories", permission: Permissions.MANAGE_EXPENSES_CATEGORIES },
     { path: "expenses", permission: Permissions.MANAGE_EXPENSES },
     { path: "expenses/create", permission: Permissions.MANAGE_EXPENSES },

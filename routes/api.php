@@ -500,8 +500,8 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
         Route::resource('settings', SettingAPIController::class)->except(['index']);
         Route::post('settings', [SettingAPIController::class, 'update']);
         Route::get('states/{id}', [SettingAPIController::class, 'getStates']);
-        Route::get('mail-settings', [SettingAPIController::class, 'getMailSettings']);
-        Route::post('mail-settings/update', [SettingAPIController::class, 'updateMailSettings']);
+        // El correo (SMTP) es de la plataforma y se configura solo en el
+        // servidor: una tienda no puede verlo ni cambiarlo desde aquí.
     });
 
     // El listado de idiomas alimenta el selector de idioma del navbar,

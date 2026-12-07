@@ -2,7 +2,6 @@
 
 namespace App\Repositories;
 
-use App\DotenvEditor;
 use App\Models\Setting;
 use Exception;
 use Illuminate\Support\Arr;
@@ -146,76 +145,9 @@ public function updateSettings($input)
     }
 }
     /**
-     * Valor enmascarado que getEnvData() devuelve en vez de la contraseña
-     * real -- si vuelve tal cual en el submit, significa que el usuario no
-     * la cambió, así que no se debe sobreescribir con eso.
+     * Valor enmascarado que index() devuelve en vez de una contraseña o
+     * token real -- si vuelve tal cual en el submit, significa que el
+     * usuario no lo cambió, así que no se debe sobreescribir con eso.
      */
     public const MAIL_PASSWORD_MASK = '••••••••';
-
-    public function updateMailEnvSetting($input)
-    {
-        $env = new DotenvEditor();
-        $inputArr = Arr::except($input, ['_token']);
-        $env->setAutoBackup(true);
-
-        $envData = [
-            'MAIL_MAILER' => (empty($inputArr['mail_mailer'])) ? '' : $inputArr['mail_mailer'],
-            'MAIL_HOST' => (empty($inputArr['mail_host'])) ? '' : $inputArr['mail_host'],
-            'MAIL_PORT' => (empty($inputArr['mail_port'])) ? '' : $inputArr['mail_port'],
-            'MAIL_USERNAME' => (empty($inputArr['mail_username'])) ? '' : $inputArr['mail_username'],
-            'MAIL_FROM_ADDRESS' => (empty($inputArr['mail_from_address'])) ? '' : $inputArr['mail_from_address'],
-            'MAIL_ENCRYPTION' => (empty($inputArr['mail_encryption'])) ? '' : $inputArr['mail_encryption'],
-        ];
-
-        if (($inputArr['mail_password'] ?? null) !== self::MAIL_PASSWORD_MASK) {
-            $envData['MAIL_PASSWORD'] = (empty($inputArr['mail_password'])) ? '' : $inputArr['mail_password'];
-        }
-
-        // addData combina claves existentes y nuevas en una sola escritura.
-        $env->addData($envData);
-    }
-
-    public function createOrUpdateEnv($env, $key, $value): bool
-    {
-        if (!$env->keyExists($key)) {
-            $env->addData([
-                $key => $value,
-            ]);
-
-            return true;
-        }
-        $env->changeEnv([
-            $key => $value,
-        ]);
-
-        return true;
-    }
-
-    /**
-     * @return mixed
-     */
-    public function getEnvData()
-    {
-        $env = new DotenvEditor();
-        $key = $env->getContent();
-        $data = collect($key)->only([
-            'MAIL_MAILER',
-            'MAIL_HOST',
-            'MAIL_PORT',
-            'MAIL_USERNAME',
-            'MAIL_PASSWORD',
-            'MAIL_FROM_ADDRESS',
-            'MAIL_ENCRYPTION',
-        ])->toArray();
-
-        return [
-            'mail_mailer' => $data['MAIL_MAILER'],
-            'mail_host' => $data['MAIL_HOST'],
-            'mail_port' => $data['MAIL_PORT'],
-            'mail_username' => $data['MAIL_USERNAME'],
-            'mail_password' => empty($data['MAIL_PASSWORD']) ? '' : self::MAIL_PASSWORD_MASK,
-            'mail_from_address' => $data['MAIL_FROM_ADDRESS'],
-            'mail_encryption' => $data['MAIL_ENCRYPTION'],
-        ];
-    }
 }

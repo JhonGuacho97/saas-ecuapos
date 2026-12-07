@@ -78,7 +78,6 @@ import quotationDetailsReducer from './quotationDetailsReducer';
 import updateBrandReducer from './updateBrandReducer';
 import defaultCountryReducer from './defaultCountryReducer';
 import smsApiReducer from './smsApiReducer';
-import mailSettingsReducer from "./mailSettingsReducer";
 import bestCustomeReportReducer from './bestCustomeReportReducer';
 import smsTemplatesReducer from './smsTemplatesReducer';
 import profitAndLossReportReducer from './profitAndLossReportReducer';
@@ -188,7 +187,6 @@ export default combineReducers({
     quotations: quotationReducer,
     quotationDetails: quotationDetailsReducer,
     isCallBrandApi: updateBrandReducer,
-    mailSettingsData: mailSettingsReducer,
     smsTemplates: smsTemplatesReducer,
     bestCustomer: bestCustomeReportReducer,
     profitAndLossReport: profitAndLossReportReducer,

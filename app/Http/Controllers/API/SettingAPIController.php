@@ -149,24 +149,4 @@ class SettingAPIController extends AppBaseController
         return $this->sendResponse(new SettingResource(['type' => 'states', 'value' => $states]),
             'States retrieved successfully.');
     }
-
-    public function getMailSettings()
-    {
-        $envData = $this->settingRepository->getEnvData();
-
-        return $this->sendResponse($envData, 'Mail Credential Retrieved Successfully');
-    }
-
-    public function updateMailSettings(Request $request): JsonResponse
-    {
-        $request->validate([
-            'mail_mailer', 'mail_host', 'mail_port', 'mail_username', 'mail_password', 'mail_from_address', 'mail_encryption',
-        ]);
-        $this->settingRepository->updateMailEnvSetting($request->all());
-
-        Artisan::call('optimize:clear');
-        Artisan::call('config:cache');
-
-        return $this->sendSuccess('Mail Settings Save Successfully');
-    }
 }

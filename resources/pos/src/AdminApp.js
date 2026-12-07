@@ -21,7 +21,6 @@ function AdminApp(props) {
                 "sri-config",
                 "settings",
                 "prefixes",
-                "mail-settings",
                 "catalog-settings",
                 "sms-api",
             ].includes(path)
