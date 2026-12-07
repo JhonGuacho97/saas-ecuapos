@@ -30,6 +30,7 @@ import { getFormattedMessage } from "../../shared/sharedMethod";
 import { downloadPdf } from "../../store/action/downloadReportAction";
 import { fetchFrontSetting } from "../../store/action/frontSettingAction";
 import ShowPayment from "../../shared/showPayment/ShowPayment";
+import PurchaseTicketSlipModal from "./PurchaseTicketSlipModal";
 import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
 import ResourceListHeader from "../../shared/components/ResourceListHeader";
 import "../../assets/scss/custom/pages/resource-list.scss";
@@ -55,6 +56,7 @@ const Product = (props) => {
     const lastFilter = useRef(null);
     const [isDelete, setIsDelete] = useState(null);
     const [isShowPaymentModel, setIsShowPaymentModel] = useState(false);
+    const [ticketPurchase, setTicketPurchase] = useState(null);
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
@@ -104,6 +106,9 @@ const Product = (props) => {
     const onShowPaymentClick = () => {
         setIsShowPaymentModel(!isShowPaymentModel);
     };
+
+    // «Ver Ticket»: comprobante de 80 mm de la compra.
+    const onShowReceiptClick = (purchase) => setTicketPurchase(purchase);
 
     //onClick pdf function
     const onPdfClick = (id) => {
@@ -356,6 +361,8 @@ const Product = (props) => {
                         goToDetailScreen={goToDetailScreen}
                         onShowPaymentClick={onShowPaymentClick}
                         // isPaymentShow={true}
+                        isReceiptShow={true}
+                        onShowReceiptClick={onShowReceiptClick}
                         title={getFormattedMessage("purchase.title")}
                     />
                 ),
@@ -438,6 +445,11 @@ const Product = (props) => {
             <ShowPayment
                 onShowPaymentClick={onShowPaymentClick}
                 isShowPaymentModel={isShowPaymentModel}
+            />
+            <PurchaseTicketSlipModal
+                purchaseId={ticketPurchase?.id}
+                show={!!ticketPurchase}
+                onClose={() => setTicketPurchase(null)}
             />
             <Modal show={!!receiving} onHide={() => !receiveBusy && setReceiving(null)} centered>
                 <Modal.Header closeButton>

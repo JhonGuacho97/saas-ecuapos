@@ -11,6 +11,7 @@ use App\Models\ProductCategory;
 use App\Models\Purchase;
 use App\Models\SaaSPlan;
 use App\Models\PurchaseItem;
+use App\Models\Setting;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\User;
@@ -85,6 +86,27 @@ class PurchasePdfTest extends TestCase
         $this->assertTrue(Storage::disk('tenant_private')->exists($path));
         $this->assertStringStartsWith('%PDF', Storage::disk('tenant_private')->get($path));
         Storage::disk('tenant_private')->delete($path);
+    }
+
+    public function test_el_ticket_trae_los_datos_del_sri_de_la_tienda(): void
+    {
+        [$store, $warehouse, $user, $headers] = $this->context();
+        $purchase = $this->purchase($store, $warehouse, Purchase::RECEIVED);
+        foreach (['sri_ruc' => '1799999999001', 'sri_nombre_comercial' => 'Tienda Ticket', 'sri_dir_matriz' => 'Av. Principal'] as $key => $value) {
+            Setting::updateOrCreate(['store_id' => $store->id, 'key' => $key], ['value' => $value]);
+        }
+        Sanctum::actingAs($user, ['*']);
+
+        $data = $this->withHeaders($headers)
+            ->getJson("/api/purchase-info/{$purchase->id}")
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame('1799999999001', $data['company_info']['sri_ruc']);
+        $this->assertSame('Tienda Ticket', $data['company_info']['sri_nombre_comercial']);
+        $this->assertSame('Av. Principal', $data['company_info']['sri_dir_matriz']);
+        $this->assertSame('Plasticaucho Industrial S.A', $data['supplier']['name']);
+        $this->assertCount(2, $data['purchase_items']);
     }
 
     private function context(): array
