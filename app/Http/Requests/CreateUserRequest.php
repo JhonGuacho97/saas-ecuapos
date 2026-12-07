@@ -27,6 +27,8 @@ class CreateUserRequest extends FormRequest
         $rules['role_id'] = 'exists:roles,id';
         $rules['store_ids'] = 'nullable|array';
         $rules['store_ids.*'] = 'integer|exists:stores,id';
+        $rules['store_warehouses'] = 'nullable|array';
+        $rules['store_warehouses.*'] = 'nullable|integer';
 
         return $rules;
     }

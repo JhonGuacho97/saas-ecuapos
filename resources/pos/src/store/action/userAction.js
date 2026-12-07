@@ -1,5 +1,5 @@
 import apiConfig from "../../config/apiConfig";
-import { apiBaseURL, userActionType, toastType } from "../../constants";
+import { apiBaseURL, userActionType, toastType, Tokens } from "../../constants";
 import requestParam from "../../shared/requestParam";
 import { addToast } from "./toastAction";
 import {
@@ -98,9 +98,16 @@ export const addUser = (users, navigate) => async (dispatch) => {
                 type: userActionType.ADD_USER,
                 payload: response.data.data,
             });
+            // Creado solo para otras tiendas: no aparece en la lista de esta.
+            const attributes = response.data.data?.attributes || {};
+            const currentStoreId = localStorage.getItem(Tokens.CURRENT_STORE_ID);
+            const storeIds = (attributes.store_ids || []).map(String);
+            const storeNames = (attributes.stores || []).map((store) => store.name).join(", ");
             dispatch(
                 addToast({
-                    text: getFormattedMessage("user.success.create.message"),
+                    text: currentStoreId && storeIds.length && !storeIds.includes(currentStoreId)
+                        ? `Usuario creado en ${storeNames}. Lo verás en la lista al cambiar a esa tienda.`
+                        : getFormattedMessage("user.success.create.message"),
                 })
             );
             navigate("/app/users");

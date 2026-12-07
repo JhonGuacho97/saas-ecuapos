@@ -186,6 +186,8 @@ class User extends Authenticatable implements HasMedia, JsonResourceful, CanRese
             'default_warehouse_id' => $this->default_warehouse_id,
             'default_warehouse_name' => $this->defaultWarehouse?->name,
             'store_ids' => $this->stores->pluck('id'),
+            'stores' => $this->stores->map(fn ($store) => ['id' => $store->id, 'name' => $store->name])->values(),
+            'store_warehouses' => (object) $this->storeWarehouses(),
         ];
 
         return $fields;
@@ -231,6 +233,37 @@ class User extends Authenticatable implements HasMedia, JsonResourceful, CanRese
     {
         return $this->belongsToMany(Warehouse::class, 'user_warehouse', 'user_id', 'warehouse_id')
             ->withTimestamps();
+    }
+
+    /**
+     * Bodega a la que está limitado el usuario en una tienda. Null = puede
+     * usar todas las bodegas de esa tienda. La bodega de una tienda nunca
+     * se aplica en otra.
+     */
+    public function warehouseIdForStore(?int $storeId): ?int
+    {
+        $id = $this->warehouses()
+            ->withoutGlobalScope('store')
+            ->when($storeId !== null, fn ($query) => $query->where('warehouses.store_id', $storeId))
+            ->orderBy('warehouses.id')
+            ->value('warehouses.id');
+
+        return $id ? (int) $id : null;
+    }
+
+    /**
+     * Bodega elegida en cada tienda: [store_id => warehouse_id].
+     *
+     * @return array<string, int>
+     */
+    public function storeWarehouses(): array
+    {
+        return $this->warehouses()
+            ->withoutGlobalScope('store')
+            ->orderByDesc('warehouses.id')
+            ->get(['warehouses.id', 'warehouses.store_id'])
+            ->mapWithKeys(fn ($warehouse) => [(string) $warehouse->store_id => (int) $warehouse->id])
+            ->all();
     }
 
     public function sendPasswordResetNotification($token)

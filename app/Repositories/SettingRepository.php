@@ -2,7 +2,9 @@
 
 namespace App\Repositories;
 
+use App\Models\Customer;
 use App\Models\Setting;
+use App\Models\Warehouse;
 use Exception;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +48,22 @@ class SettingRepository extends BaseRepository
     }
 
     /**
+     * La bodega y el cliente por defecto tienen que ser de la tienda que se
+     * está configurando: con los de otra tienda el POS no puede abrir.
+     */
+    private function assertStoreDefaults(array $input, int $storeId): void
+    {
+        if (! empty($input['default_warehouse'])
+            && ! Warehouse::whereKey($input['default_warehouse'])->where('store_id', $storeId)->active()->exists()) {
+            throw new UnprocessableEntityHttpException('La bodega por defecto debe ser una bodega activa de esta tienda.');
+        }
+        if (! empty($input['default_customer'])
+            && ! Customer::whereKey($input['default_customer'])->where('store_id', $storeId)->exists()) {
+            throw new UnprocessableEntityHttpException('El cliente por defecto debe ser un cliente de esta tienda.');
+        }
+    }
+
+    /**
      * @return mixed
      */
 public function updateSettings($input)
@@ -60,6 +78,7 @@ public function updateSettings($input)
         // sin efecto real ya que index()/getFrontSettingsValue() lo
         // prefieren sobre el fallback.
         $storeId = requireCurrentStoreId();
+        $this->assertStoreDefaults($input, $storeId);
 
         // Manejo del logo
         if (isset($input['logo']) && !empty($input['logo'])) {

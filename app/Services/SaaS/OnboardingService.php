@@ -2,8 +2,6 @@
 
 namespace App\Services\SaaS;
 
-use App\Models\CashRegister;
-use App\Models\CatalogSetting;
 use App\Models\Currency;
 use App\Models\Customer;
 use App\Models\Language;
@@ -16,6 +14,7 @@ use App\Models\Setting;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\StoreProvisioningService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -57,15 +56,11 @@ class OnboardingService
                     'is_default' => true,
                 ]);
 
-                $warehouse = Warehouse::create([
-                    'store_id' => $store->id,
-                    'is_active' => true,
-                    'name' => trim($input['warehouse_name'] ?? '') ?: 'Bodega principal',
+                ['warehouse' => $warehouse, 'customer' => $customer] = app(StoreProvisioningService::class)->createBasics($store, [
+                    'warehouse_name' => $input['warehouse_name'] ?? null,
                     'phone' => $input['phone'],
-                    'country' => 'Ecuador',
                     'city' => $input['city'],
-                    'email' => null,
-                    'zip_code' => null,
+                    'province' => $input['province'] ?? null,
                 ]);
 
                 $user = User::create([
@@ -94,41 +89,6 @@ class OnboardingService
                 ]);
                 $adminRole->syncPermissions(Permission::where('guard_name', 'web')->pluck('name')->all());
                 $user->assignRole($adminRole);
-
-                $customer = Customer::create([
-                    'store_id' => $store->id,
-                    'identification' => '9999999999999',
-                    'tipo_identificacion' => Customer::TIPO_CONSUMIDOR_FINAL,
-                    'es_consumidor_final' => true,
-                    'name' => 'Consumidor final',
-                    'email' => 'customer@ecua-pos.com',
-                    'phone' => '0999999999',
-                    'country' => 'Ecuador',
-                    'city' => $input['city'],
-                    'address' => $input['city'].', '.($input['province'] ?? 'Manabí').', Ecuador',
-                ]);
-
-                CashRegister::create([
-                    'store_id' => $store->id,
-                    'warehouse_id' => $warehouse->id,
-                    'name' => 'Caja principal',
-                    'code' => 'CAJA-01',
-                    'is_active' => true,
-                ]);
-
-                CatalogSetting::create([
-                    'store_id' => $store->id,
-                    'warehouse_id' => $warehouse->id,
-                    'is_enabled' => false,
-                    'whatsapp_number' => preg_replace('/\D+/', '', $input['phone']),
-                    'headline' => 'Compra fácil y rápido',
-                    'description' => 'Descubre nuestros productos y realiza tu pedido.',
-                    'show_stock' => true,
-                    'allow_pickup' => true,
-                    'allow_delivery' => false,
-                    'delivery_fee' => 0,
-                    'minimum_order' => 0,
-                ]);
 
                 $this->createStoreSettings($store, $warehouse, $customer, $input);
 

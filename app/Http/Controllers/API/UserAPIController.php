@@ -12,7 +12,9 @@ use App\Http\Resources\UserCollection;
 use App\Http\Resources\UserResource;
 use App\Models\Organization;
 use App\Models\POSRegister;
+use App\Models\Role;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Repositories\UserRepository;
 use App\Services\SaaS\EntitlementService;
 use App\Services\SaaS\SubscriptionAdministration;
@@ -58,6 +60,29 @@ class UserAPIController extends AppBaseController
         );
 
         return new UserResource($user);
+    }
+
+    /**
+     * Para el formulario de usuarios: las tiendas donde quien edita puede
+     * dar acceso, cada una con sus bodegas activas, y qué roles son de
+     * administrador (esos ven todas las bodegas).
+     */
+    public function assignableStores(): JsonResponse
+    {
+        $stores = $this->userRepository->grantableStores()->map(fn ($store) => [
+            'id' => $store->id,
+            'name' => $store->name,
+            'is_active' => (bool) $store->is_active,
+            'warehouses' => Warehouse::acrossStores()->where('store_id', $store->id)->active()->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn ($warehouse) => ['id' => $warehouse->id, 'name' => $warehouse->name])
+                ->values(),
+        ])->values();
+
+        return $this->sendResponse([
+            'stores' => $stores,
+            'unrestricted_role_ids' => Role::unrestrictedRoleIds(),
+        ], 'Tiendas para asignar');
     }
 
     public function show($id): UserResource

@@ -54,12 +54,15 @@ class AppBaseController extends Controller
             return null;
         }
 
-        if (! $user->default_warehouse_id) {
+        // Solo la bodega asignada en ESTA tienda: la de otra tienda no
+        // limita aquí (antes dejaba al vendedor sin bodega en la otra).
+        $warehouseId = $user->warehouseIdForStore($this->currentStoreId());
+        if (! $warehouseId) {
             return null;
         }
 
-        return Warehouse::whereKey($user->default_warehouse_id)->active()->exists()
-            ? (int) $user->default_warehouse_id
+        return Warehouse::whereKey($warehouseId)->active()->exists()
+            ? $warehouseId
             : -1;
     }
 

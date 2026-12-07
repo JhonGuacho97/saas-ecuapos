@@ -110,7 +110,7 @@ class OrganizationIsolationTest extends TestCase
         $user->stores()->attach($otherStore->id);
         $first = $this->warehouse($store);
         $second = $this->warehouse($otherStore);
-        $user->update(['default_warehouse_id' => $first->id]);
+        $user->warehouses()->sync([$first->id]);
         foreach ([$store, $otherStore] as $allowedStore) {
             setPermissionsTeamId($allowedStore->id);
             $user->unsetRelation('permissions')->unsetRelation('roles');
@@ -217,7 +217,7 @@ class OrganizationIsolationTest extends TestCase
         [, $store, $user] = $this->context();
         $first = $this->warehouse($store);
         $assigned = $this->warehouse($store);
-        $user->update(['default_warehouse_id' => $assigned->id]);
+        $user->warehouses()->sync([$assigned->id]);
         Setting::updateOrCreate(['store_id' => $store->id, 'key' => 'default_warehouse'], ['value' => $first->id]);
         Sanctum::actingAs($user, ['*']);
 

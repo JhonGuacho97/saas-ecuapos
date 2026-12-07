@@ -57,6 +57,7 @@ const User = (props) => {
         confirm_password: user.attributes.confirm_password,
         // role_id: user.attributes.role.map(ro => ro.name),
         role_name: user.attributes.role.map((role) => role.name),
+        store_names: (user.attributes.stores || []).map((store) => store.name).join(', '),
         id: user.id
     }));
 
@@ -132,6 +133,13 @@ const User = (props) => {
             selector: row => row.role_name,
             sortField: 'role_name',
             sortable: false,
+        },
+        {
+            name: 'Tiendas',
+            selector: row => row.store_names,
+            sortField: 'store_names',
+            sortable: false,
+            wrap: true,
         },
         {
             name: getFormattedMessage('users.table.phone-number.column.title'),

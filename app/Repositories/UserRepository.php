@@ -5,6 +5,8 @@ namespace App\Repositories;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Language;
+use App\Models\Store;
+use App\Models\Warehouse;
 use App\Models\Organization;
 use Exception;
 use Illuminate\Support\Facades\Auth;
@@ -54,12 +56,6 @@ class UserRepository extends BaseRepository
             DB::beginTransaction();
             unset($input['is_super_admin']);
             $input['password'] = Hash::make($input['password']);
-            // Un select vacío llega como '' desde el formulario -- en la
-            // columna (entero, nullable) eso debe guardarse como NULL, no
-            // como texto vacío.
-            if (isset($input['default_warehouse_id']) && $input['default_warehouse_id'] === '') {
-                $input['default_warehouse_id'] = null;
-            }
             // El formulario de usuarios no solicita idioma. Antes se omitía
             // este campo y MySQL aplicaba el antiguo DEFAULT 'en', aunque la
             // tienda tuviera Español como idioma predeterminado.
@@ -68,6 +64,8 @@ class UserRepository extends BaseRepository
                     ->value('iso_code') ?: 'sp';
             }
             $storeIds = $this->resolveGrantableStoreIds($input['store_ids'] ?? []);
+            $warehouseMap = $this->storeWarehouseMap($input, $storeIds) ?? [];
+            unset($input['default_warehouse_id']);
             $user = $this->create($input);
             $user->organizations()->syncWithoutDetaching([
                 requireCurrentOrganizationId() => [
@@ -76,6 +74,7 @@ class UserRepository extends BaseRepository
                 ],
             ]);
             $user->stores()->sync($storeIds);
+            $this->syncStoreWarehouses($user, $warehouseMap);
             if (isset($input['role_id'])) {
                 if (!Auth::user() || !Auth::user()->isUnrestrictedAdmin()) {
                     throw new UnprocessableEntityHttpException('No tiene permiso para asignar roles.');
@@ -98,6 +97,68 @@ class UserRepository extends BaseRepository
     }
 
     /**
+     * Tiendas en las que quien edita puede dar acceso: las suyas, activas
+     * y de su organización.
+     */
+    public function grantableStores()
+    {
+        $query = Auth::user()->stores()->where('stores.is_active', true);
+        if ($organizationId = currentOrganizationId()) {
+            $query->where('stores.organization_id', $organizationId);
+        } else {
+            // Compatibilidad con instalaciones heredadas sin organización:
+            // nunca ampliar el alcance más allá de la tienda activa.
+            $query->whereKey(requireCurrentStoreId());
+        }
+
+        return $query->orderBy('stores.name')->get(['stores.id', 'stores.name', 'stores.is_active']);
+    }
+
+    /**
+     * Bodega elegida por tienda ([store_id => warehouse_id]); las tiendas
+     * en «Todas las bodegas» no van. Null si el pedido no trae bodegas.
+     * Cada bodega tiene que estar activa y ser de una tienda asignada.
+     */
+    private function storeWarehouseMap(array $input, array $storeIds): ?array
+    {
+        if (array_key_exists('store_warehouses', $input)) {
+            $requested = is_array($input['store_warehouses']) ? $input['store_warehouses'] : [];
+        } elseif (array_key_exists('default_warehouse_id', $input)) {
+            // Formato anterior (una sola bodega): se ubica en su tienda.
+            $warehouseId = (int) $input['default_warehouse_id'];
+            $requested = $warehouseId ? [(int) Warehouse::acrossStores()->whereKey($warehouseId)->value('store_id') => $warehouseId] : [];
+        } else {
+            return null;
+        }
+
+        $map = [];
+        foreach ($requested as $storeId => $warehouseId) {
+            $storeId = (int) $storeId;
+            $warehouseId = (int) $warehouseId;
+            if (! $warehouseId) {
+                continue;
+            }
+            if (! in_array($storeId, $storeIds, true)
+                || ! Warehouse::acrossStores()->whereKey($warehouseId)->where('store_id', $storeId)->active()->exists()) {
+                $store = Store::whereKey($storeId)->value('name');
+                throw new UnprocessableEntityHttpException($store && in_array($storeId, $storeIds, true)
+                    ? "La bodega elegida para {$store} no es una bodega activa de esa tienda."
+                    : 'La bodega elegida es de una tienda que no está asignada al usuario.');
+            }
+            $map[$storeId] = $warehouseId;
+        }
+
+        return $map;
+    }
+
+    private function syncStoreWarehouses(User $user, array $map): void
+    {
+        $user->warehouses()->sync(array_values($map));
+        // La columna anterior queda con la primera bodega, por compatibilidad.
+        $user->forceFill(['default_warehouse_id' => array_values($map)[0] ?? null])->save();
+    }
+
+    /**
      * Un admin solo puede dar acceso a tiendas a las que ÉL MISMO tiene
      * acceso -- no puede otorgar una tienda ajena que ni siquiera ve.
      * Si el formulario no marcó ninguna (o vino vacío), cae de nuevo a
@@ -106,15 +167,7 @@ class UserRepository extends BaseRepository
      */
     private function resolveGrantableStoreIds(array $requestedStoreIds): array
     {
-        $grantableQuery = Auth::user()->stores()->where('stores.is_active', true);
-        if ($organizationId = currentOrganizationId()) {
-            $grantableQuery->where('stores.organization_id', $organizationId);
-        } else {
-            // Compatibilidad con instalaciones heredadas sin organización:
-            // nunca ampliar el alcance más allá de la tienda activa.
-            $grantableQuery->whereKey(requireCurrentStoreId());
-        }
-        $grantable = $grantableQuery->pluck('stores.id')->all();
+        $grantable = $this->grantableStores()->pluck('id')->all();
         $storeIds = array_values(array_intersect(array_map('intval', $requestedStoreIds), $grantable));
 
         if (count(array_unique(array_map('intval', $requestedStoreIds))) !== count($storeIds)) {
@@ -179,9 +232,14 @@ class UserRepository extends BaseRepository
         try {
             DB::beginTransaction();
             unset($input['is_super_admin']);
-            if (isset($input['default_warehouse_id']) && $input['default_warehouse_id'] === '') {
-                $input['default_warehouse_id'] = null;
-            }
+            $current = User::findOrFail($id);
+            $warehouseMap = $this->storeWarehouseMap(
+                $input,
+                isset($input['store_ids'])
+                    ? $this->resolveGrantableStoreIds($input['store_ids'])
+                    : $current->stores()->pluck('stores.id')->map(fn ($storeId) => (int) $storeId)->all()
+            );
+            unset($input['default_warehouse_id']);
             $user = $this->update($input, $id);
 
             if (isset($input['store_ids'])) {
@@ -193,6 +251,11 @@ class UserRepository extends BaseRepository
                 // tienda), pero mejor no dejar basura en model_has_roles.
                 $removedStoreIds = $user->stores()->pluck('stores.id')->diff($storeIds);
                 $user->stores()->sync($storeIds);
+                // Sin bodegas en el pedido se conservan las de las tiendas que siguen.
+                $this->syncStoreWarehouses($user, $warehouseMap ?? array_intersect_key(
+                    $user->storeWarehouses(),
+                    array_flip(array_map('strval', $storeIds))
+                ));
 
                 if ($removedStoreIds->isNotEmpty()) {
                     // Delete directo a la tabla pivot en vez de
@@ -213,7 +276,10 @@ class UserRepository extends BaseRepository
                     }
                     $this->assignRoleAcrossStores($user, (int) $input['role_id'], $storeIds);
                 }
-            } elseif (isset($input['role_id'])) {
+            } elseif ($warehouseMap !== null) {
+                $this->syncStoreWarehouses($user, $warehouseMap);
+            }
+            if (! isset($input['store_ids']) && isset($input['role_id'])) {
                 if (!Auth::user() || !Auth::user()->isUnrestrictedAdmin()) {
                     throw new UnprocessableEntityHttpException('No tiene permiso para asignar roles.');
                 }

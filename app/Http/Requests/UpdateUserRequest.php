@@ -30,6 +30,8 @@ class UpdateUserRequest extends FormRequest
         $rules['confirm_password'] = 'nullable';
         $rules['store_ids'] = 'nullable|array';
         $rules['store_ids.*'] = 'integer|exists:stores,id';
+        $rules['store_warehouses'] = 'nullable|array';
+        $rules['store_warehouses.*'] = 'nullable|integer';
 
         return $rules;
     }

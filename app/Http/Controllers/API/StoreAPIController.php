@@ -10,6 +10,7 @@ use App\Http\Resources\StoreResource;
 use App\Models\Role;
 use App\Models\Store;
 use App\Repositories\StoreRepository;
+use App\Services\StoreProvisioningService;
 use App\Services\SaaS\EntitlementService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -70,11 +71,15 @@ class StoreAPIController extends AppBaseController
     public function store(CreateStoreRequest $request): StoreResource
     {
         $input = $request->all();
+        $sourceStoreId = $this->currentStoreId();
         $store = $this->entitlements->withinResourceLimit(
             $this->requireCurrentOrganizationId(),
             EntitlementService::RESOURCE_STORES,
-            function () use ($input) {
+            function () use ($input, $sourceStoreId) {
                 $store = $this->storeRepository->storeStore($input);
+                // Bodega, cliente, caja y ajustes propios: sin ellos la
+                // tienda usaba los de otra y el POS no abría.
+                app(StoreProvisioningService::class)->provisionFrom($store, $sourceStoreId);
                 $this->grantCreatorAccess($store);
 
                 return $store;

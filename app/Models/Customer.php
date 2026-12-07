@@ -115,7 +115,8 @@ class Customer extends BaseModel
      */
     public static function defaultCity(?int $storeId): string
     {
-        $default = auth()->user()?->defaultWarehouse;
+        $user = auth()->user();
+        $default = $user ? Warehouse::acrossStores()->find($user->warehouseIdForStore($storeId)) : null;
         if ($default && trim((string) $default->city) !== ''
             && ($storeId === null || (int) $default->store_id === (int) $storeId)) {
             return trim($default->city);
