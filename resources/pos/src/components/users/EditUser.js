@@ -38,7 +38,7 @@ const EditUser = (props) => {
     return (
         <MasterLayout>
             <TopProgressBar />
-            <HeaderTitle title={getFormattedMessage('user.edit.title')} to='/app/users'/>
+            <HeaderTitle title={getFormattedMessage('users.title')} to='/app/users'/>
             {users.length === 1 && <UserForm singleUser={itemsValue} id={id} isEdit={isEdit}/>}
         </MasterLayout>
     );

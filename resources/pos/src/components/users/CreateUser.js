@@ -17,7 +17,7 @@ const CreateUser = ( props ) => {
 
     return (
         <MasterLayout>
-            <HeaderTitle title={getFormattedMessage( 'user.create.title' )} to='/app/users' />
+            <HeaderTitle title={getFormattedMessage( 'users.title' )} to='/app/users' />
             <UserForm addUserData={addUserData} />
         </MasterLayout>
     );

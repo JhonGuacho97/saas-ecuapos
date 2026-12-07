@@ -1,18 +1,18 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import Form from 'react-bootstrap/Form';
 import {connect, useDispatch} from 'react-redux';
-import {useNavigate} from 'react-router-dom';
+import {Link, useNavigate} from 'react-router-dom';
 import * as EmailValidator from 'email-validator';
 import {editUser} from '../../store/action/userAction';
 import {addToast} from '../../store/action/toastAction';
 import ImagePicker from '../../shared/image-picker/ImagePicker';
 import {getAvatarName, getFormattedMessage, placeholderText, numValidate} from '../../shared/sharedMethod';
 import user from '../../assets/images/avatar.png';
-import ModelFooter from '../../shared/components/modelFooter';
 import ReactSelect from "../../shared/select/reactSelect";
 import {fetchAllRoles} from "../../store/action/roleAction";
 import apiConfig from "../../config/apiConfig";
 import {Tokens, toastType} from "../../constants";
+import "./users-form.scss";
 
 /** Sección del formulario donde está cada campo (para llevar al usuario al error). */
 const FIELD_SECTIONS = {
@@ -35,15 +35,8 @@ const roleIdOf = (role) => {
 
 const sameStores = (a, b) => [...a].sort().join(',') === [...b].sort().join(',');
 
-const SectionTitle = ({title, subtitle}) => (
-    <div className='col-12 mb-3'>
-        <h4 className='mb-1'>{title}</h4>
-        {subtitle && <p className='text-muted fs-small mb-0'>{subtitle}</p>}
-    </div>
-);
-
 const UserForm = (props) => {
-    const {addUserData, id, singleUser, isEdit, isCreate, fetchAllRoles, roles} = props;
+    const {addUserData, id, singleUser, isEdit, isCreate, fetchAllRoles, roles, isSaving} = props;
     const Dispatch = useDispatch()
     const navigate = useNavigate();
     const original = singleUser ? singleUser[0] : null;
@@ -66,6 +59,7 @@ const UserForm = (props) => {
         store_warehouses: original && original.store_warehouses ? {...original.store_warehouses} : {},
     });
     const [errors, setErrors] = useState({});
+    const [showPassword, setShowPassword] = useState(false);
     const [assignable, setAssignable] = useState({stores: [], unrestricted_role_ids: [], loaded: false});
 
     const avatarName = getAvatarName(original && original.image === '' && original.first_name && original.last_name && original.first_name + ' ' + original.last_name)
@@ -251,170 +245,251 @@ const UserForm = (props) => {
     };
 
     const errorText = (field) => (
-        <span className='text-danger d-block fw-400 fs-small mt-2'>{errors[field] ? errors[field] : null}</span>
+        errors[field] ? <span className='uf-error'>{errors[field]}</span> : null
     );
 
+    const fieldClass = (field) => `uf-field${errors[field] ? ' has-error' : ''}`;
+
+    const roleLabel = (() => {
+        const role = userValue.role_id;
+        if (!role || typeof role !== 'object') {
+            return null;
+        }
+        return Array.isArray(role.label) ? role.label[0] : role.label;
+    })();
+
+    const selectedStores = availableStores.filter(store => userValue.store_ids.includes(store.id));
+    const storeCountLabel = `${selectedStores.length} ${selectedStores.length === 1 ? 'tienda' : 'tiendas'}`;
+    const warehouseLabel = (store) => {
+        if (isAdminRole) {
+            return 'todas las bodegas';
+        }
+        const warehouse = store.warehouses.find(item => item.id === Number(userValue.store_warehouses[store.id]));
+        return warehouse ? warehouse.name : 'todas las bodegas';
+    };
+
+    const passwordInput = (name, placeholder) => (
+        <div className='uf-password'>
+            <input type={showPassword ? 'text' : 'password'} name={name} autoComplete='new-password'
+                   placeholder={placeholder} className='form-control' value={userValue[name]}
+                   onChange={(e) => onChangeInput(e)}/>
+            <button type='button' className='uf-password-toggle'
+                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    onClick={() => setShowPassword(value => !value)}>
+                <i className={`bi ${showPassword ? 'bi-eye-slash' : 'bi-eye'}`}/>
+            </button>
+        </div>
+    );
+
+    const sectionHeading = (icon, step, title, subtitle) => (
+        <div className='uf-section-heading'>
+            <span className='uf-section-icon'><i className={`bi ${icon}`}/></span>
+            <div>
+                <span className='uf-section-step'>{step}</span>
+                <h2>{title}</h2>
+                {subtitle && <p>{subtitle}</p>}
+            </div>
+        </div>
+    );
+
+    let step = 0;
+    const nextStep = (name) => `${String(++step).padStart(2, '0')} · ${name}`;
+
     return (
-        <div className='card'>
-            <div className='card-body'>
-                <Form>
-                    <div className='row' id='user-section-personal'>
-                        <SectionTitle title='Datos personales'/>
-                        <div className='mb-4'>
-                            <ImagePicker user={user} isCreate={isCreate} avtarName={avatarName}
-                                         imageTitle={placeholderText("globally.input.change-image.tooltip")}
-                                         imagePreviewUrl={imagePreviewUrl} handleImageChange={handleImageChanges}/>
+        <main className='user-form-v2'>
+            <header className='uf-hero'>
+                <div>
+                    <span className='uf-eyebrow'>Equipo y accesos</span>
+                    <h1>{isEdit ? 'Editar usuario' : 'Nuevo usuario'}</h1>
+                    <p>Datos, rol y en qué tiendas y bodegas puede trabajar.</p>
+                </div>
+                <div className='uf-hero-badge'>
+                    <i className='bi bi-person-badge'/>
+                    {roleLabel || 'Sin rol'} · {storeCountLabel}
+                </div>
+            </header>
+
+            <div className='uf-card'>
+                <Form className='uf-body' onSubmit={onSubmit}>
+                    <section className='uf-section' id='user-section-personal'>
+                        {sectionHeading('bi-person-vcard', nextStep('Perfil'), 'Datos personales',
+                            'Así aparecerá en ventas, cajas y reportes.')}
+                        <div className='uf-profile'>
+                            <div className='uf-avatar'>
+                                <ImagePicker user={user} isCreate={isCreate} avtarName={avatarName}
+                                             imageTitle={placeholderText("globally.input.change-image.tooltip")}
+                                             imagePreviewUrl={imagePreviewUrl} handleImageChange={handleImageChanges}/>
+                                <span className='uf-avatar-caption'>Foto opcional</span>
+                            </div>
+                            <div className='uf-grid'>
+                                <div className={fieldClass('first_name')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.first-name.label")}<span className='required'/>
+                                    </label>
+                                    <input type='text' name='first_name' value={userValue.first_name}
+                                           placeholder={placeholderText("user.input.first-name.placeholder.label")}
+                                           className='form-control' autoFocus={true}
+                                           onChange={(e) => onChangeInput(e)}/>
+                                    {errorText('first_name')}
+                                </div>
+                                <div className={fieldClass('last_name')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.last-name.label")}<span className='required'/>
+                                    </label>
+                                    <input type='text' name='last_name' className='form-control'
+                                           placeholder={placeholderText("user.input.last-name.placeholder.label")}
+                                           onChange={(e) => onChangeInput(e)}
+                                           value={userValue.last_name}/>
+                                    {errorText('last_name')}
+                                </div>
+                                <div className={fieldClass('email')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.email.label")}<span className='required'/>
+                                    </label>
+                                    <input type='email' name='email' className='form-control' autoComplete='off'
+                                           placeholder={placeholderText("user.input.email.placeholder.label")}
+                                           onChange={(e) => onChangeInput(e)}
+                                           value={userValue.email}/>
+                                    {errorText('email')}
+                                </div>
+                                <div className={fieldClass('phone')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.phone-number.label")}<span className='required'/>
+                                    </label>
+                                    <input type='text' name='phone' value={userValue.phone} inputMode='numeric'
+                                           placeholder={placeholderText("user.input.phone-number.placeholder.label")}
+                                           className='form-control' pattern='[0-9]*' min={0}
+                                           onKeyPress={(event) => numValidate(event)}
+                                           onChange={(e) => onChangeInput(e)}/>
+                                    {errorText('phone')}
+                                </div>
+                            </div>
                         </div>
-                        <div className='col-md-6 mb-3'>
-                            <label className="form-label">
-                                {getFormattedMessage("user.input.first-name.label")}:<span className="required"/>
-                            </label>
-                            <input type='text' name='first_name' value={userValue.first_name}
-                                   placeholder={placeholderText("user.input.first-name.placeholder.label")}
-                                   className='form-control' autoFocus={true}
-                                   onChange={(e) => onChangeInput(e)}/>
-                            {errorText('first_name')}
-                        </div>
-                        <div className='col-md-6 mb-3'>
-                            <label className='form-label'>
-                                {getFormattedMessage("user.input.last-name.label")}:<span className='required'/>
-                            </label>
-                            <input type='text' name='last_name' className='form-control'
-                                   placeholder={placeholderText("user.input.last-name.placeholder.label")}
-                                   onChange={(e) => onChangeInput(e)}
-                                   value={userValue.last_name}/>
-                            {errorText('last_name')}
-                        </div>
-                        <div className='col-md-6 mb-3'>
-                            <label className='form-label'>
-                                {getFormattedMessage("user.input.email.label")}:<span className='required'/>
-                            </label>
-                            <input type='text' name='email' className='form-control'
-                                   placeholder={placeholderText("user.input.email.placeholder.label")}
-                                   onChange={(e) => onChangeInput(e)}
-                                   value={userValue.email}/>
-                            {errorText('email')}
-                        </div>
-                        <div className='col-md-6 mb-3'>
-                            <label className='form-label'>
-                                {getFormattedMessage("user.input.phone-number.label")}:<span className='required'/>
-                            </label>
-                            <input type='text' name='phone' value={userValue.phone}
-                                   placeholder={placeholderText("user.input.phone-number.placeholder.label")}
-                                   className='form-control' pattern='[0-9]*' min={0}
-                                   onKeyPress={(event) => numValidate(event)}
-                                   onChange={(e) => onChangeInput(e)}/>
-                            {errorText('phone')}
-                        </div>
-                    </div>
+                    </section>
 
                     {isEdit ? null :
-                        <div className='row border-top pt-4 mt-2' id='user-section-password'>
-                            <SectionTitle title='Contraseña' subtitle='Con esta contraseña y su correo entra al sistema.'/>
-                            <div className='col-md-6 mb-3'>
-                                <label className='form-label'>
-                                    {getFormattedMessage("user.input.password.label")}:<span className='required'/>
-                                </label>
-                                <input type='password' name='password' autoComplete='new-password'
-                                       placeholder={placeholderText("user.input.password.placeholder.label")}
-                                       className='form-control' value={userValue.password}
-                                       onChange={(e) => onChangeInput(e)}/>
-                                {errorText('password')}
-                            </div>
-                            <div className='col-md-6 mb-3'>
-                                <label className='form-label'>
-                                    {getFormattedMessage("user.input.confirm-password.label")}:<span className='required'/>
-                                </label>
-                                <input type='password' name='confirm_password' className='form-control'
-                                       autoComplete='new-password'
-                                       placeholder={placeholderText("user.input.confirm-password.placeholder.label")}
-                                       onChange={(e) => onChangeInput(e)}
-                                       value={userValue.confirm_password}/>
-                                {errorText('confirm_password')}
-                            </div>
-                        </div>}
-
-                    <div className='row border-top pt-4 mt-2' id='user-section-role'>
-                        <SectionTitle title='Rol'
-                                      subtitle='Define qué puede hacer. Se usa el mismo rol en todas sus tiendas.'/>
-                        <div className='col-md-6 mb-3'>
-                            <ReactSelect title={getFormattedMessage("user.input.role.label")}
-                                         placeholder={placeholderText("user.input.role.placeholder.label")}
-                                         defaultValue={selectedRole}
-                                         data={roles} onChange={onRolesChange} errors={errors['role_id']}/>
-                            {isAdminRole &&
-                                <span className='text-muted d-block fs-small mt-2'>
-                                    Es un rol de administrador: ve todas las bodegas de sus tiendas.
-                                </span>}
-                        </div>
-                    </div>
-
-                    <div className='row border-top pt-4 mt-2' id='user-section-stores'>
-                        <SectionTitle title='Tiendas y bodegas'
-                                      subtitle='Al iniciar sesión solo verá las tiendas que marques. En cada tienda puedes limitarlo a una bodega.'/>
-                        <div className='col-12 mb-3'>
-                            {availableStores.length > 1 &&
-                                <div className='form-check mb-3'>
-                                    <input type='checkbox' className='form-check-input' id='select-all-stores'
-                                           checked={userValue.store_ids.length === availableStores.length}
-                                           onChange={onSelectAllStores}/>
-                                    <label className='form-check-label' htmlFor='select-all-stores'>
-                                        {getFormattedMessage("user.input.stores.select-all.label")}
+                        <section className='uf-section' id='user-section-password'>
+                            {sectionHeading('bi-shield-lock', nextStep('Acceso'), 'Contraseña',
+                                'Con su correo y esta contraseña entra al sistema.')}
+                            <div className='uf-grid'>
+                                <div className={fieldClass('password')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.password.label")}<span className='required'/>
                                     </label>
+                                    {passwordInput('password', placeholderText("user.input.password.placeholder.label"))}
+                                    {errorText('password')}
+                                </div>
+                                <div className={fieldClass('confirm_password')}>
+                                    <label className='form-label'>
+                                        {getFormattedMessage("user.input.confirm-password.label")}<span className='required'/>
+                                    </label>
+                                    {passwordInput('confirm_password', placeholderText("user.input.confirm-password.placeholder.label"))}
+                                    {errorText('confirm_password')}
+                                </div>
+                            </div>
+                        </section>}
+
+                    <section className='uf-section' id='user-section-role'>
+                        {sectionHeading('bi-person-gear', nextStep('Permisos'), 'Rol',
+                            'Define qué puede hacer. Se usa el mismo rol en todas sus tiendas.')}
+                        <div className='uf-grid'>
+                            <div>
+                                <ReactSelect title={getFormattedMessage("user.input.role.label")}
+                                             placeholder={placeholderText("user.input.role.placeholder.label")}
+                                             defaultValue={selectedRole}
+                                             data={roles} onChange={onRolesChange} errors={errors['role_id']}/>
+                            </div>
+                            {isAdminRole &&
+                                <div className='uf-admin-note align-self-end'>
+                                    <i className='bi bi-stars'/>
+                                    Rol de administrador: ve todas las bodegas de sus tiendas.
                                 </div>}
-                            {!assignable.loaded && <p className='text-muted mb-0'>Cargando tiendas...</p>}
+                        </div>
+                    </section>
+
+                    <section className='uf-section' id='user-section-stores'>
+                        {sectionHeading('bi-shop', nextStep('Tiendas y bodegas'), 'Dónde trabaja',
+                            'Al iniciar sesión solo verá las tiendas que marques. En cada una puedes limitarlo a una bodega.')}
+                        {availableStores.length > 1 &&
+                            <div className='uf-stores-toolbar'>
+                                <span className='uf-hint m-0'>{storeCountLabel} de {availableStores.length}</span>
+                                <button type='button' className='uf-link-button'
+                                        onClick={() => onSelectAllStores({target: {checked: userValue.store_ids.length !== availableStores.length}})}>
+                                    {userValue.store_ids.length === availableStores.length ? 'Quitar todas' : 'Marcar todas'}
+                                </button>
+                            </div>}
+                        {!assignable.loaded && <p className='uf-hint'>Cargando tiendas...</p>}
+                        <div className='uf-stores'>
                             {availableStores.map(store => {
                                 const checked = userValue.store_ids.includes(store.id);
                                 return (
-                                    <div key={store.id}
-                                         className={`d-flex flex-wrap align-items-center gap-3 border rounded p-3 mb-2 ${checked ? 'border-primary' : ''}`}>
-                                        <div className='form-check mb-0 flex-grow-1'>
-                                            <input type='checkbox' className='form-check-input' id={`store-${store.id}`}
-                                                   checked={checked}
-                                                   onChange={() => onStoreToggle(store.id)}/>
-                                            <label className='form-check-label fw-bold' htmlFor={`store-${store.id}`}>
-                                                {store.name}
-                                                {!store.is_active && <span className='badge bg-secondary ms-2'>Desactivada</span>}
-                                            </label>
-                                        </div>
-                                        {checked && (
-                                            <div style={{minWidth: 260}}>
-                                                {isAdminRole ? (
-                                                    <span className='text-muted fs-small'>Todas las bodegas</span>
-                                                ) : store.warehouses.length === 0 ? (
-                                                    <span className='text-muted fs-small'>Esta tienda no tiene bodegas activas</span>
-                                                ) : (
-                                                    <select className='form-select' aria-label={`Bodega en ${store.name}`}
-                                                            value={userValue.store_warehouses[store.id] || ''}
-                                                            onChange={(e) => onStoreWarehouseChange(store.id, e.target.value)}>
-                                                        <option value=''>Todas las bodegas</option>
-                                                        {store.warehouses.map(warehouse => (
-                                                            <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
-                                                        ))}
-                                                    </select>
-                                                )}
+                                    <div key={store.id} className={`uf-store${checked ? ' is-selected' : ''}`}>
+                                        <button type='button' className='uf-store-toggle' aria-pressed={checked}
+                                                onClick={() => onStoreToggle(store.id)}>
+                                            <span className='uf-store-icon'><i className='bi bi-shop'/></span>
+                                            <span className='uf-store-name'>{store.name}</span>
+                                            {!store.is_active && <span className='uf-store-badge'>Desactivada</span>}
+                                            <i className={`uf-store-check bi ${checked ? 'bi-check-circle-fill' : 'bi-circle'}`}/>
+                                        </button>
+                                        {!checked ? (
+                                            <span className='uf-store-detail'>Toca para darle acceso a esta tienda.</span>
+                                        ) : isAdminRole ? (
+                                            <span className='uf-store-detail'>Todas las bodegas</span>
+                                        ) : store.warehouses.length === 0 ? (
+                                            <span className='uf-store-detail'>Esta tienda no tiene bodegas activas.</span>
+                                        ) : (
+                                            <div>
+                                                <label className='form-label' htmlFor={`store-warehouse-${store.id}`}>Bodega</label>
+                                                <select id={`store-warehouse-${store.id}`} className='form-select'
+                                                        value={userValue.store_warehouses[store.id] || ''}
+                                                        onChange={(e) => onStoreWarehouseChange(store.id, e.target.value)}>
+                                                    <option value=''>Todas las bodegas</option>
+                                                    {store.warehouses.map(warehouse => (
+                                                        <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
+                                                    ))}
+                                                </select>
                                             </div>
                                         )}
                                     </div>
                                 );
                             })}
-                            {errorText('store_ids')}
                         </div>
-                    </div>
+                        {errorText('store_ids')}
+                    </section>
 
-                    <div className='row'>
-                        <ModelFooter onEditRecord={singleUser} onSubmit={onSubmit} editDisabled={disabled}
-                                     link='/app/users' addDisabled={!userValue.first_name}/>
+                    <div className='uf-save-bar'>
+                        <div className='uf-summary'>
+                            <i className='bi bi-box-arrow-in-right'/>
+                            <span>
+                                {selectedStores.length === 0 ? 'Marca al menos una tienda.' : <>
+                                    Al entrar verá:{' '}
+                                    {selectedStores.map((store, index) => (
+                                        <React.Fragment key={store.id}>
+                                            {index > 0 && ', '}
+                                            <strong>{store.name}</strong> · {warehouseLabel(store)}
+                                        </React.Fragment>
+                                    ))}
+                                </>}
+                            </span>
+                        </div>
+                        <div className='uf-actions'>
+                            <Link to='/app/users' className='uf-cancel'>{getFormattedMessage("globally.cancel-btn")}</Link>
+                            <button type='submit' className='uf-save'
+                                    disabled={isSaving || (original ? disabled : !userValue.first_name)}>
+                                {isSaving ? placeholderText("globally-saving-btn-label")
+                                    : original ? 'Guardar cambios' : 'Crear usuario'}
+                            </button>
+                        </div>
                     </div>
                 </Form>
             </div>
-        </div>
+        </main>
     )
 };
 
 const mapStateToProps = (state) => {
-    const {roles} = state;
-    return {roles}
+    const {roles, isSaving} = state;
+    return {roles, isSaving}
 };
 
 export default connect(mapStateToProps, {fetchAllRoles})(UserForm);
