@@ -191,7 +191,11 @@ class PurchaseRepository extends BaseRepository
             // pasaba por la conversión de presentación, así que el stock
             // quedaba sumado de menos y luego, al eliminar la compra, la
             // resta fallaba porque no había suficiente stock para descontar.
-            manageStock($purchase->warehouse_id, $items['product_id'], $items['quantity']);
+            // Solo lo que ya llegó entra al stock; una compra «Ordenada» o
+            // «Pendiente» queda en camino hasta marcarla como recibida.
+            if ($purchase->isReceived()) {
+                manageStock($purchase->warehouse_id, $items['product_id'], $items['quantity']);
+            }
         }
 
         $subTotalAmount = $purchase->purchaseItems()->sum('sub_total');
@@ -231,6 +235,14 @@ class PurchaseRepository extends BaseRepository
                 }
             }
             $purchase = Purchase::findOrFail($id);
+            $wasReceived = $purchase->isReceived();
+            $willReceive = (int) ($input['status'] ?? $purchase->status) === Purchase::RECEIVED;
+            // Volver a «Ordenada» saca del stock lo que había sumado.
+            if ($wasReceived && ! $willReceive) {
+                $this->removeFromStock($purchase);
+            }
+            // El stock solo se ajusta línea por línea si sigue recibida.
+            $moveStock = $wasReceived && $willReceive;
             $purchaseItemIds = PurchaseItem::wherePurchaseId($id)->pluck('id')->toArray();
             $purchaseItmOldIds = [];
             foreach ($input['purchase_items'] as $key => $purchaseItem) {
@@ -241,7 +253,7 @@ class PurchaseRepository extends BaseRepository
                     'tax_amount', 'discount_type', 'discount_value', 'discount_amount', 'purchase_unit', 'quantity',
                     'sub_total', 'product_presentation_id', 'presentation_quantity', 'presentation_equivalence',
                 ]);
-                $this->updateItem($purchaseItemArr, $input['warehouse_id']);
+                $this->updateItem($purchaseItemArr, $input['warehouse_id'], $moveStock);
                 //create new product items
                 if (is_null($purchaseItem['purchase_item_id'])) {
                     $purchaseItem = $this->calculationPurchaseItems($purchaseItem);
@@ -252,13 +264,15 @@ class PurchaseRepository extends BaseRepository
                     ]);
                     $purchase->purchaseItems()->create($purchaseItemArr);
                     // manage new product
-                    manageStock($input['warehouse_id'], $purchaseItem['product_id'], $purchaseItem['quantity']);
+                    if ($moveStock) {
+                        manageStock($input['warehouse_id'], $purchaseItem['product_id'], $purchaseItem['quantity']);
+                    }
                 }
             }
             $removeItemIds = array_diff($purchaseItemIds, $purchaseItmOldIds);
             //delete remove product
             if (! empty(array_values($removeItemIds))) {
-                foreach ($removeItemIds as $removeItemId) {
+                foreach ($moveStock ? $removeItemIds : [] as $removeItemId) {
                     // remove quantity manage storage
                     $oldProduct = PurchaseItem::whereId($removeItemId)->first();
                     $productQuantity = ManageStock::whereWarehouseId($input['warehouse_id'])->whereProductId($oldProduct->product_id)->lockForUpdate()->first();
@@ -275,6 +289,10 @@ class PurchaseRepository extends BaseRepository
                 PurchaseItem::whereIn('id', array_values($removeItemIds))->delete();
             }
             $purchase = $this->updatePurchaseCalculation($input, $id);
+            // Recién llegó: entra todo al stock.
+            if (! $wasReceived && $willReceive) {
+                $this->addToStock($purchase);
+            }
             DB::commit();
 
             return $purchase;
@@ -318,7 +336,41 @@ class PurchaseRepository extends BaseRepository
         return $purchase;
     }
 
-    public function updateItem($purchaseItem, $warehouseId): bool
+    /** Marca como recibida una compra en camino y suma su mercadería al stock. */
+    public function receive(Purchase $purchase): Purchase
+    {
+        return DB::transaction(function () use ($purchase) {
+            $purchase = Purchase::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
+            if ($purchase->isReceived()) {
+                throw new UnprocessableEntityHttpException('Esta compra ya está recibida.');
+            }
+            $purchase->update(['status' => Purchase::RECEIVED]);
+            $this->addToStock($purchase);
+
+            return $purchase;
+        });
+    }
+
+    public function addToStock(Purchase $purchase): void
+    {
+        foreach ($purchase->purchaseItems()->get() as $item) {
+            manageStock($purchase->warehouse_id, $item->product_id, $item->quantity);
+        }
+    }
+
+    /** Saca del stock lo que sumó una compra; no deja si ya se vendió. */
+    public function removeFromStock(Purchase $purchase): void
+    {
+        foreach ($purchase->purchaseItems()->with('product:id,name')->get() as $item) {
+            $stock = ManageStock::whereWarehouseId($purchase->warehouse_id)->whereProductId($item->product_id)->lockForUpdate()->first();
+            if (! $stock || $stock->quantity < $item->quantity) {
+                throw new UnprocessableEntityHttpException('No hay stock suficiente de '.($item->product->name ?? 'un producto').' para quitar lo que sumó esta compra (ya se vendió o se movió).');
+            }
+            $stock->update(['quantity' => $stock->quantity - $item->quantity]);
+        }
+    }
+
+    public function updateItem($purchaseItem, $warehouseId, bool $moveStock = true): bool
     {
         try {
             $purchaseItem = $this->calculationPurchaseItems($purchaseItem);
@@ -327,7 +379,7 @@ class PurchaseRepository extends BaseRepository
             $product = ManageStock::whereWarehouseId($warehouseId)->whereProductId($purchaseItem['product_id'])->lockForUpdate()->first();
             $oldItem = PurchaseItem::whereId($purchaseItem['purchase_item_id'])->first();
             $totalQuantity = 0;
-            if ($product && $oldItem && $oldItem->quantity != $purchaseItem['quantity']) {
+            if ($moveStock && $product && $oldItem && $oldItem->quantity != $purchaseItem['quantity']) {
                 if ($oldItem->quantity > $purchaseItem['quantity']) {
                     $totalQuantity = $product->quantity - ($oldItem->quantity - $purchaseItem['quantity']);
                 } elseif ($oldItem->quantity < $purchaseItem['quantity']) {

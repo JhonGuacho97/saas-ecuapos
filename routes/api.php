@@ -524,6 +524,7 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
     //purchase routes
     Route::middleware('permission:manage_purchase')->group(function () {
         Route::resource('purchases', PurchaseAPIController::class)->only(['store', 'update', 'destroy']);
+        Route::post('purchases/{purchase}/receive', [PurchaseAPIController::class, 'receive']);
     });
     Route::get('purchases', [PurchaseAPIController::class, 'index']);
     Route::get('purchases/{purchase}/edit', [PurchaseAPIController::class, 'edit']);

@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Modal } from "react-bootstrap-v5";
+import apiConfig from "../../config/apiConfig";
+import { addToast } from "../../store/action/toastAction";
+import { toastType } from "../../constants";
 import MasterLayout from "../MasterLayout";
 import { connect } from "react-redux";
 import dayjs from 'dayjs';
@@ -43,8 +47,12 @@ const Product = (props) => {
         frontSetting,
         fetchFrontSetting,
         allConfigData,
+        addToast,
     } = props;
     const [deleteModel, setDeleteModel] = useState(false);
+    const [receiving, setReceiving] = useState(null);
+    const [receiveBusy, setReceiveBusy] = useState(false);
+    const lastFilter = useRef(null);
     const [isDelete, setIsDelete] = useState(null);
     const [isShowPaymentModel, setIsShowPaymentModel] = useState(false);
     const currencySymbol =
@@ -65,7 +73,23 @@ const Product = (props) => {
     const onChange = (filter) => {
         fetchAllSuppliers();
         fetchAllWarehouses();
+        lastFilter.current = filter;
         fetchPurchases(filter, true);
+    };
+
+    // «Marcar como recibida»: lo que estaba en camino entra al stock.
+    const confirmReceive = async () => {
+        setReceiveBusy(true);
+        try {
+            await apiConfig.post(`purchases/${receiving.id}/receive`);
+            addToast({ text: `Compra ${receiving.reference_code} recibida: la mercadería ya está en el stock.` });
+            setReceiving(null);
+            fetchPurchases(lastFilter.current, true);
+        } catch (error) {
+            addToast({ text: error?.response?.data?.message || "No se pudo marcar como recibida.", type: toastType.ERROR });
+        } finally {
+            setReceiveBusy(false);
+        }
     };
 
     const goToEditProduct = (item) => {
@@ -211,34 +235,24 @@ const Product = (props) => {
             sortField: "status",
             sortable: false,
             cell: (row) => {
-                return (
-                    (row.status === 1 && (
+                if (row.status === 1) {
+                    return (
                         <span className="badge bg-light-success">
-                            <span>
-                                {getFormattedMessage(
-                                    "status.filter.received.label"
-                                )}
-                            </span>
+                            <span>{getFormattedMessage("status.filter.received.label")}</span>
                         </span>
-                    )) ||
-                    (row.status === 2 && (
-                        <span className="badge bg-light-primary">
-                            <span>
-                                {getFormattedMessage(
-                                    "status.filter.pending.label"
-                                )}
-                            </span>
+                    );
+                }
+                if (row.status !== 2 && row.status !== 3) return null;
+                // En camino: todavía no está en el stock.
+                return (
+                    <span className="purchase-status-receive">
+                        <span className={`badge ${row.status === 2 ? "bg-light-primary" : "bg-light-warning"}`}>
+                            <span>{getFormattedMessage(row.status === 2 ? "status.filter.pending.label" : "status.filter.ordered.label")}</span>
                         </span>
-                    )) ||
-                    (row.status === 3 && (
-                        <span className="badge bg-light-warning">
-                            <span>
-                                {getFormattedMessage(
-                                    "status.filter.ordered.label"
-                                )}
-                            </span>
-                        </span>
-                    ))
+                        <button type="button" title="Marcar como recibida: suma la mercadería al stock" onClick={() => setReceiving(row)}>
+                            <i className="bi bi-box-arrow-in-down" /> Recibir
+                        </button>
+                    </span>
                 );
             },
         },
@@ -425,6 +439,21 @@ const Product = (props) => {
                 onShowPaymentClick={onShowPaymentClick}
                 isShowPaymentModel={isShowPaymentModel}
             />
+            <Modal show={!!receiving} onHide={() => !receiveBusy && setReceiving(null)} centered>
+                <Modal.Header closeButton>
+                    <Modal.Title>¿Llegó la compra {receiving?.reference_code}?</Modal.Title>
+                </Modal.Header>
+                <Modal.Body>
+                    Al marcarla como recibida, sus productos se suman al stock de <strong>{receiving?.warehouse}</strong> y dejan de figurar «en camino».
+                    Si llegó una cantidad distinta, mejor edita la compra y cambia el estado ahí.
+                </Modal.Body>
+                <Modal.Footer>
+                    <button type="button" className="btn btn-secondary" onClick={() => setReceiving(null)} disabled={receiveBusy}>Cancelar</button>
+                    <button type="button" className="btn btn-primary" onClick={confirmReceive} disabled={receiveBusy}>
+                        {receiveBusy ? "Guardando…" : "Sí, marcar como recibida"}
+                    </button>
+                </Modal.Footer>
+            </Modal>
         </MasterLayout>
     );
 };
@@ -458,4 +487,5 @@ export default connect(mapStateToProps, {
     fetchAllSuppliers,
     downloadPdf,
     fetchFrontSetting,
+    addToast,
 })(Product);

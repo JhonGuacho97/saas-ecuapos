@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Models\ManageStock;
 use App\Models\Product;
+use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\PurchaseReturn;
 use App\Models\PurchaseReturnItem;
@@ -96,7 +97,9 @@ class PurchaseReturnRepository extends BaseRepository
                 $product = ManageStock::whereWarehouseId($input['warehouse_id'])->whereProductId($saleItem['product_id'])->lockForUpdate()->first();
                 $purchaseExist = PurchaseItem::where('product_id', $saleItem['product_id'])->whereHas('purchase',
                     function (Builder $q) use ($input) {
-                        $q->where('supplier_id', $input['supplier_id'])->where('warehouse_id', $input['warehouse_id']);
+                        // Solo se devuelve lo que llegó: una orden en camino no está en el stock.
+                        $q->where('supplier_id', $input['supplier_id'])->where('warehouse_id', $input['warehouse_id'])
+                            ->where('status', Purchase::RECEIVED);
                     })->exists();
                 if ($purchaseExist) {
                     if ($product && $product->quantity >= $cantidadBase) {

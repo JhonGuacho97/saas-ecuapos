@@ -18,8 +18,20 @@ const CreatePurchase = (props) => {
     const [searchParams] = useSearchParams();
     const initialWarehouseId = searchParams.get('warehouse_id');
     const initialSearchCode = searchParams.get('product_code');
-    const initialProductIds = (searchParams.get('product_ids') || '')
-        .split(',').map((id) => Number(id)).filter(Boolean);
+    // "Qué pedir" manda items=id:cantidad,... además del proveedor y el
+    // estado «Ordenada».
+    const initialQuantities = {};
+    (searchParams.get('items') || '').split(',').forEach((pair) => {
+        const [id, quantity] = pair.split(':').map(Number);
+        if (id && quantity > 0) initialQuantities[id] = quantity;
+    });
+    const initialProductIds = [
+        ...(searchParams.get('product_ids') || '').split(',').map((id) => Number(id)).filter(Boolean),
+        ...Object.keys(initialQuantities).map(Number),
+    ];
+    const initialSupplierId = searchParams.get('supplier_id');
+    const initialStatus = Number(searchParams.get('status')) || null;
+    const fromReorder = searchParams.get('from') === 'reorder';
 
     useEffect(() => {
         fetchAllWarehouses();
@@ -35,7 +47,9 @@ const CreatePurchase = (props) => {
             <HeaderTitle title={getFormattedMessage("purchase.create.title")} to='/app/purchases'/>
             <PurchaseForm addPurchaseData={addPurchaseData} warehouses={warehouses}
                           suppliers={suppliers} initialWarehouseId={initialWarehouseId}
-                          initialSearchCode={initialSearchCode} initialProductIds={initialProductIds}/>
+                          initialSearchCode={initialSearchCode} initialProductIds={initialProductIds}
+                          initialQuantities={initialQuantities} initialSupplierId={initialSupplierId}
+                          initialStatus={initialStatus} fromReorder={fromReorder}/>
         </MasterLayout>
     );
 };

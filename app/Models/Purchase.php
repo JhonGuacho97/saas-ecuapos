@@ -149,6 +149,12 @@ class Purchase extends BaseModel implements HasMedia, JsonResourceful
 
     const ORDERED = 3;
 
+    /** Solo una compra recibida tiene su mercadería en el stock. */
+    public function isReceived(): bool
+    {
+        return (int) $this->status === self::RECEIVED;
+    }
+
     public function prepareLinks(): array
     {
         return [

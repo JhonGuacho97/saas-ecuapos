@@ -112,6 +112,15 @@ class StockReplenishmentTest extends TestCase
             ->getJson("/api/stock-replenishment?warehouse_id={$warehouse->id}&supplier_id={$supplier->id}")
             ->assertOk();
         $this->assertSame(['Gaseosa 1 L'], collect($filtered->json('data'))->pluck('name')->all());
+        $this->assertSame(['Distribuidora Andina', 'Sin proveedor'], collect($response->json('order_suppliers'))->pluck('name')->all());
+        $this->assertSame(18, $response->json('order_suppliers.0.units'));
+        $this->assertNull($response->json('order_suppliers.1.id'));
+
+        // Para la orden de compra: todo lo sugerido del proveedor, sin paginar.
+        $order = $this->withHeaders($headers)
+            ->getJson("/api/stock-replenishment?warehouse_id={$warehouse->id}&supplier_id={$supplier->id}&order_items=1&page[size]=5")
+            ->assertOk();
+        $this->assertSame([['product_id' => $fast->id, 'quantity' => 18]], $order->json('order_items'));
 
         $none = $this->withHeaders($headers)
             ->getJson("/api/stock-replenishment?warehouse_id={$warehouse->id}&supplier_id=none&search=agua")
@@ -139,7 +148,7 @@ class StockReplenishmentTest extends TestCase
 
         $sheet = $book->getSheetByName('Distribuidora Andina');
         $this->assertSame('Gaseosa 1 L', $sheet->getCell('A6')->getValue());
-        $this->assertSame('=F6*G6', $sheet->getCell('H6')->getValue());
+        $this->assertSame('=G6*H6', $sheet->getCell('I6')->getValue());
 
         Sanctum::actingAs($user, ['*']);
         $url = $this->withHeaders($headers)
@@ -152,6 +161,110 @@ class StockReplenishmentTest extends TestCase
         $this->assertTrue(Storage::disk('tenant_private')->exists($path));
         $this->withHeaders($headers)->get("/api/tenant-files/excel/{$filename}")->assertOk();
         Storage::disk('tenant_private')->delete($path);
+    }
+
+    public function test_lo_que_ya_esta_en_camino_no_se_vuelve_a_pedir(): void
+    {
+        // Necesita 3; ya vienen 3 → no pide, aunque esté agotado.
+        $covered = StockReplenishmentService::suggest([['stock' => 0, 'sold' => 6, 'on_way' => 3]], 60, 30);
+        $this->assertSame([0], $covered['suggestions']);
+
+        // Necesita 20; tiene 2 y vienen 10 → faltan 8.
+        $partial = StockReplenishmentService::suggest([['stock' => 2, 'sold' => 40, 'on_way' => 10]], 60, 30);
+        $this->assertSame([8], $partial['suggestions']);
+    }
+
+    public function test_una_orden_no_suma_stock_hasta_recibirla(): void
+    {
+        [$store, $warehouse, $user, $headers] = $this->context();
+        $supplier = $this->supplier($store, 'Distribuidora Andina');
+        $fast = $this->product($store, $warehouse, 'Gaseosa 1 L', stock: 2, cost: 0.8);
+        $this->sale($warehouse, $store, [[$fast, 40]], now()->subDays(10)->toDateString());
+        Sanctum::actingAs($user, ['*']);
+        setPermissionsTeamId($store->id);
+        $user->givePermissionTo(Permission::firstOrCreate(['name' => 'manage_purchase', 'guard_name' => 'web']));
+
+        $id = $this->withHeaders($headers)
+            ->postJson('/api/purchases', $this->purchasePayload($warehouse, $supplier, $fast, 10, Purchase::ORDERED))
+            ->assertCreated()
+            ->json('data.id');
+        $this->assertSame(2.0, $this->stockOf($warehouse, $fast));
+
+        // En «Qué pedir» cuenta como en camino: 20 necesarias − 2 − 10.
+        $gaseosa = $this->withHeaders($headers)
+            ->getJson("/api/stock-replenishment?warehouse_id={$warehouse->id}&filter=on_way")
+            ->assertOk()
+            ->json('data.0');
+        $this->assertSame(10.0, (float) $gaseosa['on_way']);
+        $this->assertSame(8, $gaseosa['suggested']);
+
+        $this->withHeaders($headers)->postJson("/api/purchases/{$id}/receive")->assertOk();
+        $this->assertSame(12.0, $this->stockOf($warehouse, $fast));
+        $this->assertSame(Purchase::RECEIVED, (int) Purchase::find($id)->status);
+        $this->withHeaders($headers)->postJson("/api/purchases/{$id}/receive")->assertUnprocessable();
+    }
+
+    public function test_cambiar_el_estado_al_editar_mueve_el_stock(): void
+    {
+        [$store, $warehouse, $user, $headers] = $this->context();
+        $supplier = $this->supplier($store, 'Distribuidora Andina');
+        $product = $this->product($store, $warehouse, 'Gaseosa 1 L', stock: 2, cost: 0.8);
+        Sanctum::actingAs($user, ['*']);
+        setPermissionsTeamId($store->id);
+        $user->givePermissionTo(Permission::firstOrCreate(['name' => 'manage_purchase', 'guard_name' => 'web']));
+
+        $id = $this->withHeaders($headers)
+            ->postJson('/api/purchases', $this->purchasePayload($warehouse, $supplier, $product, 10, Purchase::ORDERED))
+            ->assertCreated()
+            ->json('data.id');
+        $itemId = Purchase::find($id)->purchaseItems()->value('id');
+        $edit = fn (float $quantity, int $status) => $this->withHeaders($headers)
+            ->putJson("/api/purchases/{$id}", $this->purchasePayload($warehouse, $supplier, $product, $quantity, $status, $itemId));
+
+        // Sigue en camino aunque cambie la cantidad.
+        $edit(12, Purchase::ORDERED)->assertOk();
+        $this->assertSame(2.0, $this->stockOf($warehouse, $product));
+        // Llega: entra lo de la compra.
+        $edit(12, Purchase::RECEIVED)->assertOk();
+        $this->assertSame(14.0, $this->stockOf($warehouse, $product));
+        // Recibida y con otra cantidad: ajusta la diferencia, como siempre.
+        $edit(15, Purchase::RECEIVED)->assertOk();
+        $this->assertSame(17.0, $this->stockOf($warehouse, $product));
+        // Vuelve a «Ordenada»: sale lo que había sumado.
+        $edit(15, Purchase::ORDERED)->assertOk();
+        $this->assertSame(2.0, $this->stockOf($warehouse, $product));
+
+        // Recibida y ya vendida en parte: no se puede volver a «Ordenada».
+        $edit(15, Purchase::RECEIVED)->assertOk();
+        ManageStock::where('warehouse_id', $warehouse->id)->where('product_id', $product->id)->update(['quantity' => 5]);
+        $edit(15, Purchase::ORDERED)->assertUnprocessable();
+        $this->assertSame(5.0, $this->stockOf($warehouse, $product));
+        $this->assertSame(Purchase::RECEIVED, (int) Purchase::find($id)->status);
+    }
+
+    public function test_borrar_una_orden_en_camino_no_toca_el_stock(): void
+    {
+        [$store, $warehouse, $user, $headers] = $this->context();
+        $supplier = $this->supplier($store, 'Distribuidora Andina');
+        $product = $this->product($store, $warehouse, 'Gaseosa 1 L', stock: 2, cost: 0.8);
+        Sanctum::actingAs($user, ['*']);
+        setPermissionsTeamId($store->id);
+        $user->givePermissionTo(Permission::firstOrCreate(['name' => 'manage_purchase', 'guard_name' => 'web']));
+
+        $ordered = $this->withHeaders($headers)
+            ->postJson('/api/purchases', $this->purchasePayload($warehouse, $supplier, $product, 10, Purchase::PENDING))
+            ->assertCreated()
+            ->json('data.id');
+        $this->withHeaders($headers)->deleteJson("/api/purchases/{$ordered}")->assertOk();
+        $this->assertSame(2.0, $this->stockOf($warehouse, $product));
+
+        $received = $this->withHeaders($headers)
+            ->postJson('/api/purchases', $this->purchasePayload($warehouse, $supplier, $product, 10, Purchase::RECEIVED))
+            ->assertCreated()
+            ->json('data.id');
+        $this->assertSame(12.0, $this->stockOf($warehouse, $product));
+        $this->withHeaders($headers)->deleteJson("/api/purchases/{$received}")->assertOk();
+        $this->assertSame(2.0, $this->stockOf($warehouse, $product));
     }
 
     public function test_no_deja_ver_una_bodega_de_otra_tienda(): void
@@ -237,6 +350,45 @@ class StockReplenishmentTest extends TestCase
         ManageStock::create(['warehouse_id' => $warehouse->id, 'product_id' => $product->id, 'quantity' => $stock]);
 
         return $product;
+    }
+
+    private function purchasePayload(Warehouse $warehouse, Supplier $supplier, Product $product, float $quantity, int $status, ?int $itemId = null): array
+    {
+        return [
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'date' => now()->toDateString(),
+            'tax_rate' => 0,
+            'tax_amount' => 0,
+            'discount' => 0,
+            'shipping' => 0,
+            'grand_total' => $quantity,
+            'received_amount' => 0,
+            'paid_amount' => 0,
+            'payment_type' => Purchase::CASH,
+            'notes' => null,
+            'status' => $status,
+            'purchase_items' => [[
+                'purchase_item_id' => $itemId,
+                'product_id' => $product->id,
+                'product_cost' => 1,
+                'net_unit_cost' => 1,
+                'tax_type' => Purchase::EXCLUSIVE,
+                'tax_value' => 0,
+                'tax_amount' => 0,
+                'discount_type' => Purchase::FIXED,
+                'discount_value' => 0,
+                'discount_amount' => 0,
+                'purchase_unit' => (int) $product->product_unit,
+                'quantity' => $quantity,
+                'sub_total' => $quantity,
+            ]],
+        ];
+    }
+
+    private function stockOf(Warehouse $warehouse, Product $product): float
+    {
+        return (float) ManageStock::where('warehouse_id', $warehouse->id)->where('product_id', $product->id)->value('quantity');
     }
 
     private function supplier(Store $store, string $name): Supplier

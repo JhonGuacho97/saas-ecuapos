@@ -42,6 +42,10 @@ const PurchaseForm = ( props ) => {
         initialWarehouseId,
         initialSearchCode,
         initialProductIds = [],
+        initialQuantities = {},
+        initialSupplierId,
+        initialStatus,
+        fromReorder,
     } = props;
     const navigate = useNavigate();
     const dispatch = useDispatch();
@@ -60,6 +64,7 @@ const PurchaseForm = ( props ) => {
     // luego de la primera vez, así que no interfiere con que el usuario
     // cambie el almacén a mano.
     const [ warehousePrefilled, setWarehousePrefilled ] = useState( false );
+    const [ supplierPrefilled, setSupplierPrefilled ] = useState( false );
     const initialProductsApplied = useRef(false);
 
     const [ purchaseValue, setPurchaseValue ] = useState( {
@@ -76,7 +81,9 @@ const PurchaseForm = ( props ) => {
         shipping: singlePurchase ? ( singlePurchase.shipping ?? 0 ).toFixed( 2 ) : '0.00',
         grand_total: singlePurchase ? singlePurchase.grand_total : '0.00',
         notes: singlePurchase ? singlePurchase.notes : '',
-        status_id: singlePurchase ? singlePurchase.status_id : { label: getFormattedMessage( "status.filter.received.label" ), value: 1 },
+        status_id: singlePurchase ? singlePurchase.status_id : initialStatus === 3
+            ? { label: getFormattedMessage( "status.filter.ordered.label" ), value: 3 }
+            : { label: getFormattedMessage( "status.filter.received.label" ), value: 1 },
     } );
 
     const [ errors, setErrors ] = useState( {
@@ -127,6 +134,17 @@ const PurchaseForm = ( props ) => {
     }, [ warehouses, initialWarehouseId, singlePurchase ] );
 
     useEffect( () => {
+        // Mismo prellenado para el proveedor (pedido desde "Qué pedir").
+        if ( !singlePurchase && initialSupplierId && !purchaseValue.supplier_id && suppliers?.length ) {
+            const match = suppliers.find( ( s ) => String( s.id ) === String( initialSupplierId ) );
+            if ( match ) {
+                setPurchaseValue( inputs => ( { ...inputs, supplier_id: { value: match.id, label: match.attributes.name } } ) );
+                setSupplierPrefilled( true );
+            }
+        }
+    }, [ suppliers, initialSupplierId, singlePurchase ] );
+
+    useEffect( () => {
         // OJO: acá va fetchAllProducts(), NO fetchProductsByWarehouse().
         // Esta segunda EXCLUYE productos que todavía no tienen stock en el
         // almacén elegido (usa un whereHas contra manage_stocks) -- pero en
@@ -143,7 +161,10 @@ const PurchaseForm = ( props ) => {
         const selected = customProducts.filter((product) => initialProductIds.includes(Number(product.product_id)));
         if (!selected.length) return;
         initialProductsApplied.current = true;
-        setUpdateProducts(selected);
+        setUpdateProducts(selected.map((product) => {
+            const quantity = initialQuantities[Number(product.product_id)];
+            return quantity ? { ...product, quantity } : product;
+        }));
     }, [customProducts, initialProductIds, singlePurchase]);
 
     const handleValidation = () => {
@@ -302,7 +323,9 @@ const PurchaseForm = ( props ) => {
                 <div>
                     <span className='sale-form-eyebrow'>Compras</span>
                     <h1>{singlePurchase ? 'Editar compra' : 'Nueva compra'}</h1>
-                    <p>Registra la recepción, agrega productos y verifica el costo total.</p>
+                    <p>{fromReorder && !singlePurchase
+                        ? 'Pedido sugerido desde Existencias → Qué pedir. Revisa cantidades y costos; queda «Ordenada» y entra al stock cuando la marques como recibida.'
+                        : 'Registra la recepción, agrega productos y verifica el costo total.'}</p>
                 </div>
                 <div className='sale-form-heading-status'>
                     <span className='sale-status-dot' />
@@ -333,7 +356,8 @@ const PurchaseForm = ( props ) => {
                                     placeholder={placeholderText( 'purchase.select.warehouse.placeholder.label' )} />
                             </div>
                             <div className='col-md-4'>
-                                <ReactSelect data={suppliers} onChange={onSupplierChange} defaultValue={purchaseValue.supplier_id}
+                                <ReactSelect key={supplierPrefilled ? 'supplier-prefilled' : 'supplier-default'}
+                                    data={suppliers} onChange={onSupplierChange} defaultValue={purchaseValue.supplier_id}
                                     title={getFormattedMessage( 'supplier.title' )} errors={errors.supplier_id}
                                     placeholder={placeholderText( 'purchase.select.supplier.placeholder.label' )} />
                             </div>

@@ -323,3 +323,29 @@
         .data-table header > .col-12 > div { flex-basis: 100%; }
     }
 }
+
+// Compras en camino: estado + botón para marcarlas como recibidas.
+.purchase-status-receive {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 4px 0;
+
+    button {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid #bfdbfe;
+        border-radius: 7px;
+        background: #eff6ff;
+        color: #1d4ed8;
+        font-size: 10px;
+        font-weight: 800;
+        white-space: nowrap;
+
+        &:hover { background: #2563eb; border-color: #2563eb; color: #fff; }
+    }
+}

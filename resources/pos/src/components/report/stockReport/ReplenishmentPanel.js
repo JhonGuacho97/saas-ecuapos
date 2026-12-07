@@ -1,4 +1,5 @@
 import React, { Fragment, useEffect, useState } from "react";
+import { Modal } from "react-bootstrap-v5";
 import apiConfig from "../../../config/apiConfig";
 import "./replenishment.scss";
 
@@ -11,6 +12,7 @@ const FILTERS = [
     { key: "soon", label: "Se acaban pronto", hint: `Les queda stock para menos de ${SOON_DAYS} días` },
     { key: "below_min", label: "Bajo mínimo", hint: "Llegaron al mínimo que configuraste" },
     { key: "idle", label: "Sin movimiento", hint: "Tienen stock pero no se vendieron en el período" },
+    { key: "on_way", label: "En camino", hint: "Tienen compras «Ordenada» o «Pendiente» que todavía no llegan" },
     { key: "all", label: "Todos", hint: "Todos los productos de la bodega" },
 ];
 
@@ -22,7 +24,7 @@ const SORTS = [
     { key: "name", label: "Nombre" },
 ];
 
-const EMPTY = { counts: {}, summary: {}, period: null, options: { suppliers: [], brands: [] } };
+const EMPTY = { counts: {}, summary: {}, period: null, options: { suppliers: [], brands: [] }, orderSuppliers: [] };
 
 const loadSettings = () => {
     try {
@@ -55,6 +57,8 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [open, setOpen] = useState({});
+    const [picker, setPicker] = useState(false);
+    const [creating, setCreating] = useState(false);
 
     useEffect(() => {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -85,6 +89,7 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
                     summary: response.data.summary || {},
                     period: response.data.period || null,
                     options: response.data.options || EMPTY.options,
+                    orderSuppliers: response.data.order_suppliers || [],
                 });
                 setMeta(response.data.meta || { current_page: 1, last_page: 1, total: 0 });
             } catch (requestError) {
@@ -107,6 +112,42 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
         const query = new URLSearchParams();
         Object.entries(params()).forEach(([key, value]) => value !== undefined && value !== "" && query.set(key, value));
         downloadExcel(`stock-replenishment-excel?${query.toString()}`, "replenishment_excel_url");
+    };
+
+    /** Abre «Nueva compra» con lo sugerido del proveedor, como «Ordenada». */
+    const createOrder = async (supplier) => {
+        setCreating(true);
+        setError("");
+        try {
+            const response = await apiConfig.get("stock-replenishment", {
+                params: { ...params(), supplier_id: supplier.id || "none", filter: "to_order", order_items: 1, "page[size]": 5 },
+            });
+            const items = response.data.order_items || [];
+            if (!items.length) {
+                setError("Ese proveedor ya no tiene nada sugerido para pedir.");
+                return;
+            }
+            const query = new URLSearchParams({ warehouse_id: warehouseId, status: 3, from: "reorder" });
+            if (supplier.id) query.set("supplier_id", supplier.id);
+            query.set("items", items.map((item) => `${item.product_id}:${item.quantity}`).join(","));
+            window.location.hash = `#/app/purchases/create?${query.toString()}`;
+        } catch (requestError) {
+            setError(requestError?.response?.data?.message || "No se pudo armar la orden de compra.");
+        } finally {
+            setCreating(false);
+            setPicker(false);
+        }
+    };
+
+    const startOrder = () => {
+        if (supplierId) {
+            const chosen = info.orderSuppliers.find((item) => String(item.id ?? "none") === String(supplierId));
+            createOrder(chosen || { id: supplierId === "none" ? null : supplierId });
+        } else if (info.orderSuppliers.length === 1) {
+            createOrder(info.orderSuppliers[0]);
+        } else {
+            setPicker(true);
+        }
     };
 
     const { counts, summary } = info;
@@ -154,8 +195,11 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
                 <div className="inventory-panel__tools">
                     <select value={sort} onChange={change(setSort)} aria-label="Ordenar">{SORTS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
                     <select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="Filas por página">{[20, 50, 100].map((size) => <option key={size} value={size}>{size} filas</option>)}</select>
-                    <button type="button" className="inventory-button inventory-button--primary reorder-export" onClick={exportOrder} disabled={!warehouseId || loading || !counts.to_order}>
-                        <i className="bi bi-file-earmark-excel" /> Pedido por proveedor
+                    <button type="button" className="inventory-button inventory-button--light reorder-export" onClick={exportOrder} disabled={!warehouseId || loading || !counts.to_order}>
+                        <i className="bi bi-file-earmark-excel" /> Excel por proveedor
+                    </button>
+                    <button type="button" className="inventory-button inventory-button--primary reorder-export" onClick={startOrder} disabled={!warehouseId || loading || creating || !counts.to_order}>
+                        <i className="bi bi-cart-check" /> {creating ? "Armando orden…" : "Crear orden de compra"}
                     </button>
                 </div>
             </div>
@@ -169,7 +213,10 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
                                 <strong title={row.name}>{row.name}</strong>
                                 <small>{[row.category, row.brand, row.supplier?.name || "Sin compras registradas"].filter(Boolean).join(" · ")}</small>
                             </div></div></td>
-                            <td data-label="Stock"><strong className={row.stock <= 0 ? "is-negative" : "inventory-quantity"}>{number(row.stock)}</strong> <small>{row.unit_name}</small></td>
+                            <td data-label="Stock"><span className="reorder-stock">
+                                <span><strong className={row.stock <= 0 ? "is-negative" : "inventory-quantity"}>{number(row.stock)}</strong> <small>{row.unit_name}</small></span>
+                                {row.on_way > 0 && <small className="reorder-onway"><i className="bi bi-truck" /> +{number(row.on_way)} en camino</small>}
+                            </span></td>
                             <td data-label={`Vendido (${days} días)`}><strong>{number(row.sold)}</strong> <small>{row.sold > 0 ? `≈ ${number(Math.round(row.daily * 7 * 10) / 10)} por semana` : ""}</small></td>
                             <td data-label="Alcanza para"><Coverage row={row} cover={settings.cover} /></td>
                             <td data-label="Pedir">{row.suggested > 0
@@ -189,6 +236,20 @@ const ReplenishmentPanel = ({ warehouseId, warehouseSelect, productCategories = 
                 <button type="button" disabled={page >= (meta.last_page || 1)} onClick={() => setPage(page + 1)}>Siguiente <i className="bi bi-chevron-right" /></button>
             </div></footer>
         </section>
+
+        <Modal show={picker} onHide={() => setPicker(false)} centered className="reorder-picker">
+            <Modal.Header closeButton><Modal.Title>¿A qué proveedor le pides?</Modal.Title></Modal.Header>
+            <Modal.Body>
+                <p className="reorder-picker__hint">Se abre «Nueva compra» con lo sugerido, en estado «Ordenada». Revisas cantidades y costos antes de guardar.</p>
+                <ul>{info.orderSuppliers.map((supplier) => <li key={supplier.id ?? "none"}>
+                    <button type="button" onClick={() => createOrder(supplier)} disabled={creating}>
+                        <span><strong>{supplier.name}</strong><small>{supplier.models} {supplier.models === 1 ? "producto" : "productos"} · {number(supplier.units)} {supplier.units === 1 ? "unidad" : "unidades"}</small></span>
+                        <em>{money(supplier.cost)}</em>
+                        <i className="bi bi-chevron-right" />
+                    </button>
+                </li>)}</ul>
+            </Modal.Body>
+        </Modal>
     </>;
 };
 
@@ -206,11 +267,12 @@ const Coverage = ({ row, cover }) => {
 
 /** Explica el número y, si tiene tallas, muestra la curva. */
 const Detail = ({ row, days, cover, number }) => {
+    const onWay = row.on_way > 0 ? ` y vienen ${number(row.on_way)} en camino` : "";
     const explanation = row.sold > 0
-        ? `Vendiste ${number(row.sold)} en ${days} días (${number(Math.round(row.daily * 100) / 100)} por día). Para ${cover} días necesitas ${number(row.need)}; tienes ${number(row.stock)}.`
-        : `No se vendió en los últimos ${days} días.`;
+        ? `Vendiste ${number(row.sold)} en ${days} días (${number(Math.round(row.daily * 100) / 100)} por día). Para ${cover} días necesitas ${number(row.need)}; tienes ${number(row.stock)}${onWay}.`
+        : `No se vendió en los últimos ${days} días${onWay ? `; vienen ${number(row.on_way)} en camino` : ""}.`;
     const extra = [];
-    if (row.has_variants && row.suggested > Math.max(0, row.need - row.stock)) extra.push("El pedido va a las tallas que se venden y no tienen stock, aunque otras tallas tengan de sobra.");
+    if (row.has_variants && row.suggested > Math.max(0, row.need - row.stock - (row.on_way || 0))) extra.push("El pedido va a las tallas que se venden y no tienen stock, aunque otras tallas tengan de sobra.");
     if (row.flags?.below_min) extra.push("Incluye lo necesario para llegar al mínimo configurado.");
 
     return <div className="reorder-curve">
@@ -219,12 +281,14 @@ const Detail = ({ row, days, cover, number }) => {
             <thead><tr><th>{row.has_variants ? "Talla" : "Producto"}</th>{row.items.map((item) => <th key={item.product_id} title={item.label || item.name}>{row.has_variants ? shortLabel(item.label) : item.name}</th>)}</tr></thead>
             <tbody>
                 <tr><th>Stock</th>{row.items.map((item) => <td key={item.product_id} className={item.stock <= 0 ? (item.sold > 0 ? "is-out" : "is-empty") : ""}>{number(item.stock)}</td>)}</tr>
+                {row.on_way > 0 && <tr><th>En camino</th>{row.items.map((item) => <td key={item.product_id} className={item.on_way > 0 ? "is-onway" : "is-empty"}>{item.on_way > 0 ? number(item.on_way) : "—"}</td>)}</tr>}
                 <tr><th>Vendido</th>{row.items.map((item) => <td key={item.product_id}>{number(item.sold)}</td>)}</tr>
                 <tr><th>Pedir</th>{row.items.map((item) => <td key={item.product_id} className={item.suggested > 0 ? "is-order" : ""}>{item.suggested > 0 ? number(item.suggested) : "—"}</td>)}</tr>
             </tbody>
         </table></div> : <div className="reorder-curve__single">
             <span>Código {row.items[0]?.code}</span>
             {row.items[0]?.stock_alert > 0 && <span>Mínimo {number(row.items[0].stock_alert)}</span>}
+            {row.on_way > 0 && <span>En camino {number(row.on_way)}</span>}
             <a href={`#/app/report/report-detail-stock/${row.items[0]?.product_id}`}>Ver movimientos <i className="bi bi-arrow-right" /></a>
         </div>}
     </div>;
@@ -237,6 +301,7 @@ const EmptyState = ({ filter }) => {
         soon: ["Nada se acaba esta semana", "Ningún producto tiene stock para menos de 7 días."],
         below_min: ["Nada está bajo el mínimo", "Puedes configurar mínimos en cada producto."],
         idle: ["No hay capital quieto", "Todo lo que tiene stock se vendió en el período."],
+        on_way: ["No hay nada en camino", "Las compras «Ordenada» o «Pendiente» aparecen acá hasta que las marques como recibidas."],
     };
     const [title, text] = messages[filter] || ["No encontramos productos", "Prueba cambiando los filtros."];
     return <div className="inventory-empty inventory-empty--success"><span><i className="bi bi-check2-circle" /></span><strong>{title}</strong><small>{text}</small></div>;

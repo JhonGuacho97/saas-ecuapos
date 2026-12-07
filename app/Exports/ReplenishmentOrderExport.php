@@ -18,7 +18,7 @@ class ReplenishmentOrderExport
 {
     use StylesReportSheets;
 
-    private const COLUMNS = ['Modelo', 'Talla / variante', 'Código', 'Stock', 'Vendido', 'Pedir', 'Costo unit.', 'Total'];
+    private const COLUMNS = ['Modelo', 'Talla / variante', 'Código', 'Stock', 'En camino', 'Vendido', 'Pedir', 'Costo unit.', 'Total'];
 
     /** @param array $analysis Resultado de StockReplenishmentService::analyze */
     public function __construct(
@@ -71,10 +71,10 @@ class ReplenishmentOrderExport
 
     private function buildSupplierSheet(Worksheet $sheet, string $supplierName, array $groups): array
     {
-        $this->writeTitleBlock($sheet, 'H', "{$this->companyName} · Pedido para {$supplierName}", $this->filtersLine(), $this->generatedLine());
+        $this->writeTitleBlock($sheet, 'I', "{$this->companyName} · Pedido para {$supplierName}", $this->filtersLine(), $this->generatedLine());
         $sheet->fromArray(self::COLUMNS, null, 'A5');
-        $this->styleHeaderRow($sheet, 'A5:H5');
-        $sheet->getStyle('D5:H5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+        $this->styleHeaderRow($sheet, 'A5:I5');
+        $sheet->getStyle('D5:I5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
 
         $row = 6;
         foreach ($groups as $group) {
@@ -86,31 +86,32 @@ class ReplenishmentOrderExport
                 $this->text($sheet, "B{$row}", $item['label'] ?: '—');
                 $this->text($sheet, "C{$row}", $item['code']);
                 $this->number($sheet, "D{$row}", $item['stock']);
-                $this->number($sheet, "E{$row}", $item['sold']);
-                $this->number($sheet, "F{$row}", $item['suggested']);
-                $this->number($sheet, "G{$row}", $item['cost']);
-                $this->formula($sheet, "H{$row}", "=F{$row}*G{$row}");
+                $this->number($sheet, "E{$row}", $item['on_way'] ?? 0);
+                $this->number($sheet, "F{$row}", $item['sold']);
+                $this->number($sheet, "G{$row}", $item['suggested']);
+                $this->number($sheet, "H{$row}", $item['cost']);
+                $this->formula($sheet, "I{$row}", "=G{$row}*H{$row}");
                 $row++;
             }
         }
         $last = $row - 1;
-        $this->styleBodyRows($sheet, 'A', 'H', 6, $last);
-        $sheet->getStyle("D6:F{$row}")->getNumberFormat()->setFormatCode('General');
-        $sheet->getStyle("G6:H{$row}")->getNumberFormat()->setFormatCode($this->moneyFormat);
+        $this->styleBodyRows($sheet, 'A', 'I', 6, $last);
+        $sheet->getStyle("D6:G{$row}")->getNumberFormat()->setFormatCode('General');
+        $sheet->getStyle("H6:I{$row}")->getNumberFormat()->setFormatCode($this->moneyFormat);
         // La columna para cambiar a mano resalta un poco.
-        $sheet->getStyle("F6:F{$last}")->getFont()->setBold(true)->getColor()->setRGB($this->blue);
+        $sheet->getStyle("G6:G{$last}")->getFont()->setBold(true)->getColor()->setRGB($this->blue);
 
         $this->text($sheet, "A{$row}", 'Total');
-        $this->formula($sheet, "F{$row}", "=SUM(F6:F{$last})");
-        $this->formula($sheet, "H{$row}", "=SUM(H6:H{$last})");
-        $this->styleTotalRow($sheet, "A{$row}:H{$row}");
+        $this->formula($sheet, "G{$row}", "=SUM(G6:G{$last})");
+        $this->formula($sheet, "I{$row}", "=SUM(I6:I{$last})");
+        $this->styleTotalRow($sheet, "A{$row}:I{$row}");
 
-        $sheet->setAutoFilter("A5:H{$last}");
+        $sheet->setAutoFilter("A5:I{$last}");
         $sheet->freezePane('A6');
-        $this->setColumnWidths($sheet, ['A' => 34, 'B' => 18, 'C' => 16, 'D' => 9, 'E' => 10, 'F' => 9, 'G' => 12, 'H' => 13]);
+        $this->setColumnWidths($sheet, ['A' => 34, 'B' => 18, 'C' => 16, 'D' => 9, 'E' => 10, 'F' => 10, 'G' => 9, 'H' => 12, 'I' => 13]);
         $this->setupPrinting($sheet, 5);
 
-        return ['units_cell' => "F{$row}", 'cost_cell' => "H{$row}"];
+        return ['units_cell' => "G{$row}", 'cost_cell' => "I{$row}"];
     }
 
     private function buildSummarySheet(Worksheet $sheet, array $totals): void

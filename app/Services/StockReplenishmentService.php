@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BaseUnit;
+use App\Models\Purchase;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\DB;
  * falta para cubrir los días pedidos y eso se reparte según qué tallas se
  * venden más (la "curva de tallas"). Un producto sin tallas es un modelo
  * de una sola fila, así que el mismo cálculo sirve para cualquier negocio.
+ *
+ * Lo que ya está pedido (compras «Ordenada» o «Pendiente») cuenta como si
+ * estuviera en stock para no volver a pedirlo.
  */
 class StockReplenishmentService
 {
@@ -62,13 +66,14 @@ class StockReplenishmentService
 
         $productIds = $stocks->pluck('product_id')->all();
         $sold = $this->netSold($productIds, $warehouseId, $start, $end);
+        $onWay = $this->onWay($productIds, $warehouseId);
         $suppliers = $this->lastSuppliers($productIds);
         $labels = $this->variationLabels($productIds);
         $units = BaseUnit::query()->pluck('name', 'id');
 
         $groups = [];
         foreach ($stocks->groupBy(fn ($row) => $row->main_product_id ?: 'p'.$row->product_id) as $key => $rows) {
-            $groups[] = $this->buildGroup((string) $key, $rows, $sold, $suppliers, $labels, $units, $days, $cover);
+            $groups[] = $this->buildGroup((string) $key, $rows, $sold, $onWay, $suppliers, $labels, $units, $days, $cover);
         }
 
         // Opciones de los filtros: proveedores que aparecen en esta lista
@@ -111,6 +116,7 @@ class StockReplenishmentService
             'groups' => $groups,
             'counts' => $this->counts($groups),
             'summary' => $this->summary($groups),
+            'order_suppliers' => self::orderSuppliers($groups),
             'period' => ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'days' => $days, 'cover' => $cover],
             'options' => $options,
         ];
@@ -119,7 +125,7 @@ class StockReplenishmentService
     /**
      * Reparte lo que hace falta del modelo entre sus tallas.
      *
-     * @param  array<int, array{stock: float, sold: float, stock_alert?: float}>  $items
+     * @param  array<int, array{stock: float, sold: float, stock_alert?: float, on_way?: float}>  $items
      * @return array{need: int, daily: float, suggestions: array<int, int>}
      */
     public static function suggest(array $items, int $days, int $cover): array
@@ -152,7 +158,8 @@ class StockReplenishmentService
 
         $suggestions = [];
         foreach ($items as $index => $item) {
-            $stock = max(0, (float) $item['stock']);
+            $onWay = max(0, (float) ($item['on_way'] ?? 0));
+            $stock = max(0, (float) $item['stock']) + $onWay;
             $suggestion = $need > 0 ? max(0, (int) ceil(round($targets[$index] - $stock, 6))) : 0;
             if ($stock <= 0 && (float) $item['sold'] > 0) {
                 // Una talla agotada que sí se vende: al menos una, para no
@@ -170,7 +177,7 @@ class StockReplenishmentService
         return ['need' => $need, 'daily' => $daily, 'suggestions' => $suggestions];
     }
 
-    private function buildGroup(string $key, Collection $rows, array $sold, array $suppliers, array $labels, $units, int $days, int $cover): array
+    private function buildGroup(string $key, Collection $rows, array $sold, array $onWay, array $suppliers, array $labels, $units, int $days, int $cover): array
     {
         $items = $rows->map(fn ($row) => [
             'product_id' => (int) $row->product_id,
@@ -180,6 +187,7 @@ class StockReplenishmentService
             'label' => $labels[$row->product_id] ?? '',
             'stock' => round((float) $row->stock, 4),
             'sold' => round((float) ($sold[$row->product_id] ?? 0), 4),
+            'on_way' => round((float) ($onWay[$row->product_id] ?? 0), 4),
             'stock_alert' => round((float) ($row->stock_alert ?? 0), 4),
             'cost' => (float) $row->product_cost,
         ])->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
@@ -193,6 +201,7 @@ class StockReplenishmentService
 
         $stock = array_sum(array_map(fn ($item) => max(0, $item['stock']), $items));
         $soldTotal = array_sum(array_column($items, 'sold'));
+        $onWayTotal = array_sum(array_column($items, 'on_way'));
         $suggested = array_sum(array_column($items, 'suggested'));
         $coverage = $result['daily'] > 0 ? round($stock / $result['daily'], 1) : null;
 
@@ -216,6 +225,7 @@ class StockReplenishmentService
             'has_variants' => $hasVariants,
             'stock' => round($stock, 4),
             'sold' => round($soldTotal, 4),
+            'on_way' => round($onWayTotal, 4),
             'daily' => round($result['daily'], 4),
             'need' => $result['need'],
             'coverage_days' => $coverage,
@@ -228,6 +238,7 @@ class StockReplenishmentService
                 'soon' => $coverage !== null && $stock > 0 && $coverage < self::SOON_DAYS,
                 'below_min' => count(array_filter($items, fn ($item) => $item['stock_alert'] > 0 && $item['stock'] <= $item['stock_alert'])) > 0,
                 'idle' => $soldTotal <= 0 && $stock > 0,
+                'on_way' => $onWayTotal > 0,
             ],
             'items' => $items,
         ];
@@ -262,6 +273,25 @@ class StockReplenishmentService
         }
 
         return $net;
+    }
+
+    /** Unidades de compras «Ordenada» o «Pendiente» de la bodega, por producto. */
+    private function onWay(array $productIds, int $warehouseId): array
+    {
+        if (! $productIds) {
+            return [];
+        }
+
+        return DB::table('purchase_items')
+            ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->where('purchases.warehouse_id', $warehouseId)
+            ->whereIn('purchases.status', [Purchase::PENDING, Purchase::ORDERED])
+            ->whereIn('purchase_items.product_id', $productIds)
+            ->groupBy('purchase_items.product_id')
+            ->selectRaw('purchase_items.product_id, SUM(purchase_items.quantity) as quantity')
+            ->pluck('quantity', 'product_id')
+            ->map(fn ($quantity) => (float) $quantity)
+            ->all();
     }
 
     /** Proveedor de la última compra de cada producto. */
@@ -306,7 +336,7 @@ class StockReplenishmentService
 
     private function counts(array $groups): array
     {
-        $counts = ['all' => count($groups), 'to_order' => 0, 'out_demand' => 0, 'soon' => 0, 'below_min' => 0, 'idle' => 0];
+        $counts = ['all' => count($groups), 'to_order' => 0, 'out_demand' => 0, 'soon' => 0, 'below_min' => 0, 'idle' => 0, 'on_way' => 0];
         foreach ($groups as $group) {
             foreach ($group['flags'] as $flag => $active) {
                 if ($active) {
@@ -328,7 +358,42 @@ class StockReplenishmentService
             'to_order_cost' => round(array_sum(array_column($toOrder, 'suggested_cost')), 2),
             'idle_cost' => round(array_sum(array_column($idle, 'stock_cost')), 2),
             'idle_units' => array_sum(array_column($idle, 'stock')),
+            'on_way_units' => array_sum(array_column($groups, 'on_way')),
         ];
+    }
+
+    /** Lo que hay que pedir agrupado por proveedor («Sin proveedor» al final). */
+    public static function orderSuppliers(array $groups): array
+    {
+        $result = [];
+        foreach ($groups as $group) {
+            if ($group['suggested'] <= 0) {
+                continue;
+            }
+            $key = $group['supplier']['id'] ?? 'none';
+            $result[$key] ??= ['id' => $group['supplier']['id'] ?? null, 'name' => $group['supplier']['name'] ?? 'Sin proveedor', 'models' => 0, 'units' => 0, 'cost' => 0.0];
+            $result[$key]['models']++;
+            $result[$key]['units'] += $group['suggested'];
+            $result[$key]['cost'] = round($result[$key]['cost'] + $group['suggested_cost'], 2);
+        }
+        uasort($result, fn ($a, $b) => ($a['id'] === null) <=> ($b['id'] === null) ?: $b['cost'] <=> $a['cost']);
+
+        return array_values($result);
+    }
+
+    /** Productos y cantidades para armar la orden de compra. */
+    public static function orderItems(array $groups): array
+    {
+        $items = [];
+        foreach ($groups as $group) {
+            foreach ($group['items'] as $item) {
+                if ($item['suggested'] > 0) {
+                    $items[] = ['product_id' => $item['product_id'], 'quantity' => $item['suggested']];
+                }
+            }
+        }
+
+        return $items;
     }
 
     /** Lista para la pantalla: filtro rápido y orden. */

@@ -86,7 +86,8 @@ class ManageStockAPIController extends AppBaseController
             'category_id' => ['nullable', 'integer'],
             'brand_id' => ['nullable', 'integer'],
             'supplier_id' => ['nullable', 'regex:/^(none|\d+)$/'],
-            'filter' => ['nullable', 'in:all,to_order,out_demand,soon,below_min,idle'],
+            'filter' => ['nullable', 'in:all,to_order,out_demand,soon,below_min,idle,on_way'],
+            'order_items' => ['nullable', 'boolean'],
             'sort' => ['nullable', 'in:urgency,sold,suggested,name,stock_cost'],
             'page.size' => ['nullable', 'integer', 'min:5', 'max:100'],
             'page.number' => ['nullable', 'integer', 'min:1'],
@@ -127,6 +128,9 @@ class ManageStockAPIController extends AppBaseController
             'summary' => $result['summary'],
             'period' => $result['period'],
             'options' => $result['options'],
+            'order_suppliers' => $result['order_suppliers'],
+            // Para "Crear orden de compra": todo lo sugerido con estos filtros.
+            'order_items' => $request->boolean('order_items') ? StockReplenishmentService::orderItems($result['groups']) : null,
             'meta' => [
                 'current_page' => min($page, $lastPage),
                 'last_page' => $lastPage,

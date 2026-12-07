@@ -132,7 +132,8 @@ class PurchaseAPIController extends AppBaseController
             //manage stock
             $purchase = $this->purchaseRepository->with('purchaseItems')->where('id', $id)->first();
             $this->authorizeWarehouseAccess($purchase->warehouse_id);
-            foreach ($purchase->purchaseItems as $purchaseItem) {
+            // Una compra en camino nunca sumó stock: no hay nada que quitar.
+            foreach ($purchase->isReceived() ? $purchase->purchaseItems : [] as $purchaseItem) {
                 $product = ManageStock::whereWarehouseId($purchase->warehouse_id)
                     ->whereProductId($purchaseItem['product_id'])
                     ->first();
@@ -183,6 +184,14 @@ class PurchaseAPIController extends AppBaseController
         $data['purchase_pdf_url'] = tenantPrivateDownloadUrl('pdf/'.basename($path));
 
         return $this->sendResponse($data, 'pdf retrieved Successfully');
+    }
+
+    /** «Marcar como recibida»: la mercadería en camino entra al stock. */
+    public function receive(Purchase $purchase): PurchaseResource
+    {
+        $this->authorizeWarehouseAccess($purchase->warehouse_id);
+
+        return new PurchaseResource($this->purchaseRepository->receive($purchase));
     }
 
     public function purchaseInfo(Purchase $purchase): JsonResponse
