@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\AppBaseController;
 use App\Models\BaseUnit;
 use App\Models\ManageStock;
+use App\Services\StockReplenishmentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,6 +71,67 @@ class ManageStockAPIController extends AppBaseController
                 'last_page' => $stocks->lastPage(),
                 'per_page' => $stocks->perPage(),
                 'total' => $stocks->total(),
+            ],
+        ]);
+    }
+
+    /** Reglas compartidas con el Excel del pedido sugerido. */
+    public static function replenishmentRules(): array
+    {
+        return [
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
+            'days' => ['nullable', 'integer', 'in:30,60,90'],
+            'cover' => ['nullable', 'integer', 'min:7', 'max:120'],
+            'search' => ['nullable', 'string', 'max:120'],
+            'category_id' => ['nullable', 'integer'],
+            'brand_id' => ['nullable', 'integer'],
+            'supplier_id' => ['nullable', 'regex:/^(none|\d+)$/'],
+            'filter' => ['nullable', 'in:all,to_order,out_demand,soon,below_min,idle'],
+            'sort' => ['nullable', 'in:urgency,sold,suggested,name,stock_cost'],
+            'page.size' => ['nullable', 'integer', 'min:5', 'max:100'],
+            'page.number' => ['nullable', 'integer', 'min:1'],
+        ];
+    }
+
+    /**
+     * Qué pedir: lo que hace falta de cada modelo según su ritmo de venta,
+     * con la curva de tallas y los filtros rápidos.
+     */
+    public function replenishment(Request $request, StockReplenishmentService $service): JsonResponse
+    {
+        $validated = $request->validate(self::replenishmentRules());
+        $warehouseId = (int) $validated['warehouse_id'];
+        $this->authorizeWarehouseAccess($warehouseId);
+
+        $result = $service->analyze(
+            $warehouseId,
+            $this->currentStoreId(),
+            (int) ($validated['days'] ?? 60),
+            (int) ($validated['cover'] ?? 30),
+            $validated
+        );
+        $groups = StockReplenishmentService::filterAndSort(
+            $result['groups'],
+            $validated['filter'] ?? 'to_order',
+            $validated['sort'] ?? 'urgency'
+        );
+
+        $perPage = (int) $request->input('page.size', 20);
+        $page = (int) $request->input('page.number', 1);
+        $lastPage = max(1, (int) ceil(count($groups) / $perPage));
+
+        return response()->json([
+            'success' => true,
+            'data' => array_slice($groups, ($page - 1) * $perPage, $perPage),
+            'counts' => $result['counts'],
+            'summary' => $result['summary'],
+            'period' => $result['period'],
+            'options' => $result['options'],
+            'meta' => [
+                'current_page' => min($page, $lastPage),
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => count($groups),
             ],
         ]);
     }

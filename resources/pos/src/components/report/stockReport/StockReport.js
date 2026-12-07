@@ -11,6 +11,7 @@ import { fetchAllWarehouses } from "../../../store/action/warehouseAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { fetchAllProductCategories } from "../../../store/action/productCategoryAction";
 import { downloadExcel } from "../../../store/action/downloadReportAction";
+import ReplenishmentPanel from "./ReplenishmentPanel";
 import "../inventory-report.scss";
 
 const EMPTY_SUMMARY = { products: 0, units: 0, healthy: 0, low: 0, critical: 0, out: 0, negative: 0, cost_value: 0, retail_value: 0 };
@@ -22,7 +23,10 @@ const STATUS = {
     negative: { label: "Stock negativo", icon: "bi-dash-circle" },
 };
 
+const VIEW_KEY = "ecuapos.stock-report.view";
+
 const StockReport = ({ warehouses = [], productCategories = [], frontSetting, allConfigData, fetchAllWarehouses, fetchFrontSetting, fetchAllProductCategories, downloadExcel }) => {
+    const [view, setView] = useState(() => (sessionStorage.getItem(VIEW_KEY) === "reorder" ? "reorder" : "stock"));
     const [warehouseId, setWarehouseId] = useState("");
     const [search, setSearch] = useState("");
     const [categoryId, setCategoryId] = useState("");
@@ -51,7 +55,7 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
     }, [warehouses, frontSetting, warehouseId]);
 
     useEffect(() => {
-        if (!warehouseId) return undefined;
+        if (!warehouseId || view !== "stock") return undefined;
         const timer = setTimeout(async () => {
             setLoading(true);
             setError("");
@@ -78,7 +82,7 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
             }
         }, search ? 320 : 0);
         return () => clearTimeout(timer);
-    }, [warehouseId, search, categoryId, status, sort, page, pageSize]);
+    }, [view, warehouseId, search, categoryId, status, sort, page, pageSize]);
 
     const money = (value) => currencySymbolHandling(allConfigData, currency, Number(value || 0));
     const number = (value) => new Intl.NumberFormat("es-EC", { maximumFractionDigits: 4 }).format(Number(value || 0));
@@ -93,6 +97,9 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
         downloadExcel(`stock-report-excel?${params.toString()}`, "stock_report_excel_url");
     };
 
+    const switchView = (next) => { setView(next); sessionStorage.setItem(VIEW_KEY, next); };
+    const warehouseSelect = <div className="inventory-filter"><label>Bodega</label><select value={warehouseId} onChange={changeFilter(setWarehouseId)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div>;
+
     const kpis = [
         { label: "Productos", value: summary.products, detail: `${number(summary.units)} unidades`, tone: "blue", filter: "all", icon: "bi-box-seam" },
         { label: "Valor a costo", value: money(summary.cost_value), detail: "Capital en inventario", tone: "teal", filter: "all", icon: "bi-wallet2" },
@@ -103,12 +110,19 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
     return <MasterLayout><TopProgressBar /><TabTitle title={placeholderText("stock.reports.title")} />
         <main className="inventory-report">
             <header className="inventory-report__header">
-                <div><span className="inventory-report__eyebrow">CONTROL DE INVENTARIO</span><h1>Existencias</h1><p>Consulta el valor, disponibilidad y estado real de cada producto por bodega.</p></div>
+                <div><span className="inventory-report__eyebrow">CONTROL DE INVENTARIO</span><h1>Existencias</h1><p>{view === "stock" ? "Consulta el valor, disponibilidad y estado real de cada producto por bodega." : "Cuánto pedir de cada producto según lo que vendiste, para no quedarte sin stock."}</p></div>
                 <div className="inventory-report__header-actions">
                     <button type="button" className="inventory-button inventory-button--light" onClick={() => window.location.href = "#/app/kardex"}><i className="bi bi-clock-history" /> Kardex</button>
-                    <button type="button" className="inventory-button inventory-button--primary" onClick={exportReport} disabled={!warehouseId || loading}><i className="bi bi-file-earmark-excel" /> Exportar</button>
+                    {view === "stock" && <button type="button" className="inventory-button inventory-button--primary" onClick={exportReport} disabled={!warehouseId || loading}><i className="bi bi-file-earmark-excel" /> Exportar</button>}
                 </div>
             </header>
+
+            <nav className="stock-views" role="tablist">
+                <button type="button" role="tab" aria-selected={view === "stock"} className={view === "stock" ? "is-active" : ""} onClick={() => switchView("stock")}><i className="bi bi-box-seam" /> Existencias</button>
+                <button type="button" role="tab" aria-selected={view === "reorder"} className={view === "reorder" ? "is-active" : ""} onClick={() => switchView("reorder")}><i className="bi bi-cart-plus" /> Qué pedir</button>
+            </nav>
+
+            {view === "reorder" ? <ReplenishmentPanel warehouseId={warehouseId} warehouseSelect={warehouseSelect} productCategories={productCategories} money={money} number={number} downloadExcel={downloadExcel} /> : <>
 
             <section className="inventory-kpis">{kpis.map((item) => <button type="button" className={`inventory-kpi inventory-kpi--${item.tone}`} key={item.label} onClick={() => { setStatus(item.filter); setPage(1); }}>
                 <span className="inventory-kpi__icon"><i className={`bi ${item.icon}`} /></span><span className="inventory-kpi__copy"><small>{item.label}</small><strong>{item.value}</strong><em>{item.detail}</em></span>
@@ -116,7 +130,7 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
 
             <section className="inventory-panel inventory-panel--filters">
                 <div className="inventory-filter inventory-filter--search"><label>Buscar producto</label><div><i className="bi bi-search" /><input value={search} onChange={changeFilter(setSearch)} placeholder="Nombre, SKU o código de barras" />{search && <button type="button" onClick={() => { setSearch(""); setPage(1); }}><i className="bi bi-x" /></button>}</div></div>
-                <div className="inventory-filter"><label>Bodega</label><select value={warehouseId} onChange={changeFilter(setWarehouseId)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div>
+                {warehouseSelect}
                 <div className="inventory-filter"><label>Categoría</label><select value={categoryId} onChange={changeFilter(setCategoryId)}><option value="">Todas</option>{productCategories.map((category) => <option key={category.id} value={category.id}>{category.attributes?.name || category.name}</option>)}</select></div>
                 <div className="inventory-filter"><label>Estado</label><select value={status} onChange={changeFilter(setStatus)}><option value="all">Todos</option><option value="healthy">Disponible</option><option value="low">Stock bajo</option><option value="critical">Crítico</option><option value="out">Agotado</option><option value="negative">Negativo</option></select></div>
                 <button type="button" className="inventory-filter-reset" onClick={resetFilters}><i className="bi bi-arrow-counterclockwise" /><span>Limpiar</span></button>
@@ -138,6 +152,7 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
                 </div>
                 <Pagination meta={meta} page={page} setPage={setPage} />
             </section>
+            </>}
         </main>
     </MasterLayout>;
 };
