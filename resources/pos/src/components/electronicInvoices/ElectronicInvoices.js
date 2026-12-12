@@ -410,6 +410,17 @@ const ElectronicInvoices = () => {
                                                 <FontAwesomeIcon icon={faSliders} />
                                             </button>
                                         )}
+                                        {doc.estado === "AUTORIZADA" && doc.tipo_comprobante === "01" && doc.sale_id && (
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate(`/app/credit-notes/create?sale=${doc.sale_id}`)}
+                                                className="btn btn-sm btn-outline-primary fiscal-action-button me-1"
+                                                title="Crear nota de crédito"
+                                                aria-label="Crear nota de crédito"
+                                            >
+                                                <i className="bi bi-file-earmark-minus" />
+                                            </button>
+                                        )}
                                         {doc.estado === "AUTORIZADA" && (
                                             <button
                                                 type="button"

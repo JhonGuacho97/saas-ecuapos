@@ -20,7 +20,8 @@ const ActionDropDownButton = (props) => {
         onCreatePaymentClick, onCreateSaleClick, isCreatesSales,
         isReceiptShow = false, onShowReceiptClick,
         isRideDownload = false, rideUrl = null,
-        isEmitirFacturaShow = false, onEmitirFacturaClick, isEmitiendoFactura = false
+        isEmitirFacturaShow = false, onEmitirFacturaClick, isEmitiendoFactura = false,
+        isCreditNoteShow = false, onCreditNoteClick
     } = props;
 
 
@@ -140,6 +141,16 @@ const ActionDropDownButton = (props) => {
                             className='me-2' />
                         {getFormattedMessage("sale.create.title")}
                         {/*{getFormattedMessage('globally.show.payment.label')}*/}
+                    </Dropdown.Item> : null
+                }
+                {/* Nota de crédito: solo para facturas ya emitidas (no notas de débito). */}
+                {config && config.includes(Permissions.MANAGE_SALE_RETURN) && isCreditNoteShow
+                    && item.numero_comprobante && item.tipo_comprobante !== '05' ?
+                    <Dropdown.Item onClick={(e) => {
+                        e.stopPropagation();
+                        onCreditNoteClick(item);
+                    }} eventKey='credit-note' className='py-3 px-4 d-flex align-items-center fs-6'>
+                        <i className='bi bi-file-earmark-minus me-2' /> Nota de crédito
                     </Dropdown.Item> : null
                 }
                 {config && config.includes(Permissions.MANAGE_SALE_RETURN) && isCreateSaleReturn ?

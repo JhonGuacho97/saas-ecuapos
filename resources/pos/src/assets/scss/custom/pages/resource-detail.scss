@@ -95,6 +95,30 @@
         font-weight: 750;
     }
 
+    .resource-detail-hero__actions {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 8px;
+        margin-left: 8px;
+    }
+
+    .resource-detail-action {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 34px;
+        padding: 7px 13px;
+        border: 1px solid #cddcff;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--detail-primary);
+        font-size: 11px;
+        font-weight: 750;
+        white-space: nowrap;
+
+        &:hover { background: #f2f6ff; color: var(--detail-primary); }
+    }
+
     .resource-detail-status i {
         width: 7px;
         height: 7px;

@@ -24,6 +24,9 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
 import ResourceDetailHeader from "../../shared/components/ResourceDetailHeader";
+import { useSelector } from "react-redux";
+import { Link } from "react-router-dom";
+import { Permissions } from "../../constants";
 import "../../assets/scss/custom/pages/resource-detail.scss";
 
 const SaleDetails = (props) => {
@@ -35,6 +38,11 @@ const SaleDetails = (props) => {
         allConfigData,
     } = props;
     const { id } = useParams();
+    const config = useSelector((state) => state.config);
+    const invoice = saleDetails?.electronic_invoice;
+    // Nota de crédito: la venta ya tiene factura emitida (no nota de débito).
+    const canCreditNote = Boolean(invoice?.numero_comprobante) && invoice?.tipo_comprobante !== "05"
+        && Array.isArray(config) && config.includes(Permissions.MANAGE_SALE_RETURN);
 
     useEffect(() => {
         fetchFrontSetting();
@@ -89,6 +97,11 @@ const SaleDetails = (props) => {
                     status={saleStatus.label}
                     statusTone={saleStatus.tone}
                     stats={saleStats}
+                    actions={canCreditNote ? (
+                        <Link to={`/app/credit-notes/create?sale=${id}`} className="resource-detail-action">
+                            <i className="bi bi-file-earmark-minus" /> Nota de crédito
+                        </Link>
+                    ) : null}
                 />
             <div className="card resource-detail-document">
                 <div className="card-body">

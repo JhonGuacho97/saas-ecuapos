@@ -493,6 +493,7 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
 
         // credit notes
         Route::get('credit-notes/buscar-factura', [CreditNoteAPIController::class, 'buscarFactura']);
+        Route::get('credit-notes/facturas', [CreditNoteAPIController::class, 'buscarFacturas']);
         Route::get('credit-notes/facturas-cliente/{customer}', [CreditNoteAPIController::class, 'facturasDeCliente']);
         Route::post('credit-notes/{credit_note}/emitir', [CreditNoteAPIController::class, 'emitir']);
         Route::post('credit-notes/{credit_note}/cancelar', [CreditNoteAPIController::class, 'cancelar']);

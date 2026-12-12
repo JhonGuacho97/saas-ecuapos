@@ -101,6 +101,11 @@ const Sales = (props) => {
         }
     };
 
+    // Abre la nota de crédito con esta factura ya cargada.
+    const goToCreditNote = (item) => {
+        window.location.href = "#/app/credit-notes/create?sale=" + item.id;
+    };
+
     //sale details function
     const goToDetailScreen = (ProductId) => {
         window.location.href = "#/app/sales/detail/" + ProductId;
@@ -448,6 +453,8 @@ const Sales = (props) => {
                         isEmitirFacturaShow={true}
                         onEmitirFacturaClick={onEmitirFacturaClick}
                         isEmitiendoFactura={emitiendoIds.has(row.id)}
+                        isCreditNoteShow={true}
+                        onCreditNoteClick={goToCreditNote}
                     />
                 ),
         },

@@ -110,18 +110,7 @@ class CreditNoteRepository extends BaseRepository
             // disponible. Una nota sin emitir todavía SÍ cuenta, para
             // no permitir crear varias que sumadas excedan el total
             // antes de que ninguna se termine de emitir.
-            $yaAcreditado = CreditNote::where('sale_id', $input['sale_id'])
-                ->noCanceladas()
-                ->where(function ($q) {
-                    $q->whereDoesntHave('electronicInvoice')
-                        ->orWhereHas('electronicInvoice', function ($qe) {
-                            $qe->whereNotIn('estado', [
-                                ElectronicInvoice::NO_AUTORIZADA,
-                                ElectronicInvoice::DEVUELTA,
-                            ]);
-                        });
-                })
-                ->sum('grand_total');
+            $yaAcreditado = $this->montoYaAcreditado((int) $input['sale_id']);
 
             $montoDisponible = round(($sale->grand_total ?? 0) - $yaAcreditado, 2);
             $totalNota = $grandTotal;
@@ -157,33 +146,21 @@ class CreditNoteRepository extends BaseRepository
             if (in_array($input['concepto'], CreditNote::CONCEPTOS_QUE_TOCAN_STOCK)) {
                 $vendidoPorProducto = $sale->saleItems->groupBy('product_id')
                     ->map(fn ($items) => $items->sum('quantity'));
+                $devueltoPorProducto = $this->devueltoPorProducto((int) $input['sale_id']);
 
-                $yaAcreditadoPorProducto = CreditNoteItem::whereHas('creditNote', function ($q) use ($input) {
-                    $q->where('sale_id', $input['sale_id'])
-                        ->where('concepto', CreditNote::CONCEPTO_DEVOLUCION)
-                        ->noCanceladas();
-                })
-                    ->get()
-                    ->groupBy('product_id')
+                // Se suma por producto: si el mismo producto viene en dos
+                // líneas, juntas no pueden pasar de lo disponible.
+                $devolverPorProducto = collect($calculatedItems)->groupBy('product_id')
                     ->map(fn ($items) => $items->sum('quantity'));
 
-                $yaDevueltoPorSaleReturn = SaleReturnItem::whereHas('saleReturn', function ($q) use ($input) {
-                    $q->where('sale_id', $input['sale_id']);
-                })
-                    ->get()
-                    ->groupBy('product_id')
-                    ->map(fn ($items) => $items->sum('quantity'));
-
-                foreach ($calculatedItems as $calculado) {
-                    $productId = $calculado['product_id'];
+                foreach ($devolverPorProducto as $productId => $cantidad) {
                     $vendido = $vendidoPorProducto->get($productId, 0);
-                    $yaAcreditado = $yaAcreditadoPorProducto->get($productId, 0)
-                        + $yaDevueltoPorSaleReturn->get($productId, 0);
+                    $yaAcreditado = $devueltoPorProducto->get($productId, 0);
                     $disponible = $vendido - $yaAcreditado;
 
-                    if ($calculado['quantity'] > $disponible + 0.001) {
+                    if ($cantidad > $disponible + 0.001) {
                         throw new UnprocessableEntityHttpException(
-                            "No se puede devolver {$calculado['quantity']} unidades de ese producto -- ".
+                            "No se puede devolver {$cantidad} unidades de ese producto -- ".
                             "la factura solo tiene {$disponible} disponibles para devolver ".
                             "(ya se vendieron {$vendido}, y ya se devolvieron {$yaAcreditado} entre notas de crédito ".
                             "y devoluciones de venta anteriores)."
@@ -466,7 +443,7 @@ class CreditNoteRepository extends BaseRepository
         4 => 'OTRO',
     ];
 
-    public function buscarFactura(string $busqueda, ?int $warehouseId = null): ?array
+    public function buscarFactura(string $busqueda, ?int $warehouseId = null, ?callable $scope = null): ?array
     {
         $limpio = trim($busqueda);
 
@@ -483,7 +460,8 @@ class CreditNoteRepository extends BaseRepository
             $secuencialBuscado = substr($limpio, 6, 9);
         }
 
-        $sale = Sale::with(['customer', 'electronicInvoice', 'payments', 'saleItems.product', 'saleItems.productPresentation.presentationType', 'saleItems.productPresentation.variationType'])
+        $sale = Sale::with(self::RELACIONES_FACTURA)
+            ->when($scope, fn ($q) => $scope($q))
             ->where(function ($q) use ($limpio, $secuencialBuscado) {
                 $q->where('reference_code', 'like', "%{$limpio}%")
                     ->orWhereHas('electronicInvoice', function ($qe) use ($limpio, $secuencialBuscado) {
@@ -498,12 +476,179 @@ class CreditNoteRepository extends BaseRepository
             ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))
             ->first();
 
-        if (!$sale) {
-            return null;
+        return $sale ? $this->resumenFactura($sale) : null;
+    }
+
+    /**
+     * La misma factura que buscarFactura(), pero por id: es la que usan
+     * el buscador unificado y los accesos directos desde Ventas.
+     */
+    public function facturaParaNota(int $saleId, ?callable $scope = null): ?array
+    {
+        $sale = Sale::with(self::RELACIONES_FACTURA)
+            ->when($scope, fn ($q) => $scope($q))
+            ->whereKey($saleId)
+            ->first();
+
+        return $sale ? $this->resumenFactura($sale) : null;
+    }
+
+    /**
+     * Facturas para el buscador de la nota de crédito: por número del
+     * comprobante, referencia interna, o nombre / cédula del cliente.
+     */
+    public function buscarFacturas(string $search, int $perPage, int $page, ?callable $scope = null): array
+    {
+        $query = Sale::with(['customer', 'electronicInvoice'])
+            ->when($scope, fn ($q) => $scope($q))
+            ->orderByDesc('date')
+            ->orderByDesc('id');
+
+        $search = trim($search);
+        if ($search !== '') {
+            $secuencial = null;
+            if (preg_match('/^\d{3}-\d{3}-(\d{9})$/', $search, $m)) {
+                $secuencial = $m[1];
+            } elseif (preg_match('/^\d{15}$/', $search)) {
+                $secuencial = substr($search, 6, 9);
+            }
+
+            $query->where(function ($q) use ($search, $secuencial) {
+                $q->where('reference_code', 'like', "%{$search}%")
+                    ->orWhereHas('customer', function ($qc) use ($search) {
+                        $qc->where('name', 'like', "%{$search}%")
+                            ->orWhere('identification', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('electronicInvoice', function ($qe) use ($search, $secuencial) {
+                        $qe->where('clave_acceso', 'like', "%{$search}%");
+                        if ($secuencial) {
+                            $qe->orWhere('secuencial', $secuencial);
+                        } else {
+                            $qe->orWhere('secuencial', 'like', "%{$search}%");
+                        }
+                    });
+            });
         }
 
-        $pagado = $sale->payments->sum('amount');
+        $ventas = $query->paginate($perPage, ['*'], 'page', $page);
+        $acreditado = $this->notasVigentes()
+            ->whereIn('sale_id', $ventas->getCollection()->pluck('id'))
+            ->groupBy('sale_id')
+            ->selectRaw('sale_id, SUM(grand_total) as total')
+            ->pluck('total', 'sale_id');
+
+        $filas = $ventas->getCollection()->map(function (Sale $sale) use ($acreditado) {
+            $ei = $sale->electronicInvoice;
+            $ya = round((float) $acreditado->get($sale->id, 0), 2);
+
+            return [
+                'sale_id' => $sale->id,
+                'numero_comprobante' => $ei ? $ei->numeroComprobante() : $sale->reference_code,
+                'reference_code' => $sale->reference_code,
+                'fecha' => optional($sale->date)->format('Y-m-d'),
+                'customer_name' => $sale->customer->name ?? 'Sin cliente',
+                'customer_identification' => $sale->customer->identification ?? null,
+                'consumidor_final' => $this->esConsumidorFinal($sale),
+                'estado_sri' => $ei->estado ?? null,
+                'total' => round((float) $sale->grand_total, 2),
+                'ya_acreditado' => $ya,
+                'disponible_acreditar' => max(round((float) $sale->grand_total - $ya, 2), 0),
+            ];
+        })->values();
+
+        return [
+            'data' => $filas,
+            'meta' => [
+                'current_page' => $ventas->currentPage(),
+                'last_page' => $ventas->lastPage(),
+                'total' => $ventas->total(),
+            ],
+        ];
+    }
+
+    /**
+     * Lo ya acreditado de una factura: notas no canceladas, salvo las que
+     * el SRI rechazó de forma permanente (nunca fueron un documento
+     * válido). Una nota guardada sin emitir sí cuenta.
+     */
+    public function montoYaAcreditado(int $saleId): float
+    {
+        return round((float) $this->notasVigentes()->where('sale_id', $saleId)->sum('grand_total'), 2);
+    }
+
+    /**
+     * Unidades base ya devueltas por producto, sumando notas de crédito
+     * por devolución y devoluciones de venta (dos caminos para el mismo
+     * hecho: mercadería que regresó).
+     */
+    public function devueltoPorProducto(int $saleId): \Illuminate\Support\Collection
+    {
+        $porNotas = CreditNoteItem::whereHas('creditNote', function ($q) use ($saleId) {
+            $q->where('sale_id', $saleId)
+                ->where('concepto', CreditNote::CONCEPTO_DEVOLUCION)
+                ->noCanceladas();
+        })->get()->groupBy('product_id')->map(fn ($items) => (float) $items->sum('quantity'));
+
+        $porDevoluciones = SaleReturnItem::whereHas('saleReturn', fn ($q) => $q->where('sale_id', $saleId))
+            ->get()->groupBy('product_id')->map(fn ($items) => (float) $items->sum('quantity'));
+
+        return $porNotas->keys()->merge($porDevoluciones->keys())->unique()
+            ->mapWithKeys(fn ($productId) => [
+                $productId => $porNotas->get($productId, 0) + $porDevoluciones->get($productId, 0),
+            ]);
+    }
+
+    private const RELACIONES_FACTURA = [
+        'customer', 'electronicInvoice', 'payments',
+        'saleItems.product.variationType',
+        'saleItems.productPresentation.presentationType',
+        'saleItems.productPresentation.variationType',
+    ];
+
+    private function notasVigentes()
+    {
+        return CreditNote::query()
+            ->noCanceladas()
+            ->where(function ($q) {
+                $q->whereDoesntHave('electronicInvoice')
+                    ->orWhereHas('electronicInvoice', function ($qe) {
+                        $qe->whereNotIn('estado', [
+                            ElectronicInvoice::NO_AUTORIZADA,
+                            ElectronicInvoice::DEVUELTA,
+                        ]);
+                    });
+            });
+    }
+
+    private function esConsumidorFinal(Sale $sale): bool
+    {
+        return !$sale->customer
+            || $sale->customer->tipoIdentificacionSri() === \App\Models\Customer::TIPO_CONSUMIDOR_FINAL;
+    }
+
+    private function resumenFactura(Sale $sale): array
+    {
         $saldo = $sale->dueAmount($sale->id);
+        $yaAcreditado = $this->montoYaAcreditado($sale->id);
+
+        // Lo ya devuelto de cada producto se reparte entre sus líneas en
+        // orden, para mostrar por línea vendido / devuelto / disponible
+        // (en la misma escala que la línea: unidades o presentaciones).
+        $pendienteDevuelto = $this->devueltoPorProducto($sale->id)->all();
+        $lineas = $sale->saleItems->map(function ($item) use (&$pendienteDevuelto) {
+            $base = (float) $item->quantity;
+            $enLinea = $item->product_presentation_id ? (float) $item->presentation_quantity : $base;
+            $equivalencia = $enLinea > 0 ? $base / $enLinea : 1;
+            $usado = min($base, (float) ($pendienteDevuelto[$item->product_id] ?? 0));
+            $pendienteDevuelto[$item->product_id] = ($pendienteDevuelto[$item->product_id] ?? 0) - $usado;
+
+            return [
+                'vendido' => round($enLinea, 4),
+                'devuelto' => round($usado / $equivalencia, 4),
+                'disponible' => round(($base - $usado) / $equivalencia, 4),
+                'variation_name' => $item->product?->variationType?->name,
+            ];
+        });
 
         return [
             'sale_id' => $sale->id,
@@ -518,11 +663,17 @@ class CreditNoteRepository extends BaseRepository
             'warehouse_id' => $sale->warehouse_id,
             'saldo' => $saldo,
             'grand_total' => $sale->grand_total,
+            'reference_code' => $sale->reference_code,
+            'fecha' => optional($sale->date)->format('Y-m-d'),
+            'estado_sri' => $sale->electronicInvoice->estado ?? null,
+            'consumidor_final' => $this->esConsumidorFinal($sale),
+            'ya_acreditado' => $yaAcreditado,
+            'disponible_acreditar' => max(round((float) $sale->grand_total - $yaAcreditado, 2), 0),
             // Los productos de la factura original, listos para
             // precargar en la tabla -- el usuario puede ajustar
             // cantidades, quitar líneas, o agregar productos nuevos
             // aparte con el buscador (para casos especiales).
-            'sale_items' => $sale->saleItems->map(fn ($item) => [
+            'sale_items' => $sale->saleItems->values()->map(fn ($item, $index) => $lineas[$index] + [
                 'id' => $item->id,
                 'product_id' => $item->product_id,
                 'code' => $item->product?->code,

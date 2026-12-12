@@ -176,6 +176,35 @@ class CreditNoteAPIController extends AppBaseController
     }
 
     /**
+     * Buscador unificado de facturas para crear la nota: número del
+     * comprobante, referencia o nombre / cédula del cliente.
+     */
+    public function buscarFacturas(Request $request): JsonResponse
+    {
+        $perPage = min(max((int) $request->input('per_page', 8), 1), 30);
+        $page = max((int) $request->input('page', 1), 1);
+
+        $resultado = $this->creditNoteRepository->buscarFacturas(
+            (string) $request->get('search', ''),
+            $perPage,
+            $page,
+            fn ($query) => $this->scopeSalesQuery($query)
+        );
+
+        return response()->json(['success' => true] + $resultado);
+    }
+
+    /** Ventas visibles para quien consulta: su bodega y su tienda. */
+    private function scopeSalesQuery($query)
+    {
+        if ($restricted = $this->restrictedWarehouseId()) {
+            $query->where('warehouse_id', $restricted);
+        }
+
+        return $this->scopeQueryToCurrentStore($query);
+    }
+
+    /**
      * Facturas de un cliente puntual, para el modal "Listado de
      * Comprobante" que se abre al presionar el botón de buscar.
      */
@@ -196,9 +225,15 @@ class CreditNoteAPIController extends AppBaseController
      */
     public function buscarFactura(Request $request): JsonResponse
     {
-        $request->validate(['busqueda' => 'required|string']);
+        $request->validate([
+            'busqueda' => 'required_without:sale_id|nullable|string',
+            'sale_id' => 'nullable|integer',
+        ]);
 
-        $resultado = $this->creditNoteRepository->buscarFactura($request->get('busqueda'), $this->restrictedWarehouseId());
+        $scope = fn ($query) => $this->scopeSalesQuery($query);
+        $resultado = $request->filled('sale_id')
+            ? $this->creditNoteRepository->facturaParaNota((int) $request->get('sale_id'), $scope)
+            : $this->creditNoteRepository->buscarFactura((string) $request->get('busqueda'), null, $scope);
 
         if (!$resultado) {
             return response()->json([

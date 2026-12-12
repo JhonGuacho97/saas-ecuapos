@@ -20,6 +20,7 @@ const ResourceDetailHeader = ({
     status,
     statusTone = "primary",
     stats = [],
+    actions = null,
 }) => (
     <section className="resource-detail-hero" aria-labelledby={`${type}-detail-title`}>
         <div className="resource-detail-hero__main">
@@ -37,6 +38,7 @@ const ResourceDetailHeader = ({
                     {status}
                 </span>
             ) : null}
+            {actions ? <div className="resource-detail-hero__actions">{actions}</div> : null}
         </div>
 
         {stats.length ? (
