@@ -108,6 +108,8 @@ class PurchaseAPIController extends AppBaseController
         $this->authorizeWarehouseAccess($purchase->warehouse_id);
         $purchase = $purchase->load(
             'purchaseItems.product.stocks',
+            // La variante (talla, color...) para mostrarla en la fila al editar.
+            'purchaseItems.product.variationType',
             'purchaseItems.productPresentation.variationType',
             'warehouse'
         );

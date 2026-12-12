@@ -5,6 +5,7 @@ export const editPrepareArray = (products, warehouse_id) => {
         purchaseProductRowArray.push({
             name: product.name,
             code: product.product.code,
+            variation_type_name: product.product.variation_type?.name || null,
             product_unit: product.product.product_unit,
             product_id: product.product_id,
             short_name: product.purchase_unit.short_name,
