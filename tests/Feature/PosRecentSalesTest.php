@@ -59,6 +59,29 @@ class PosRecentSalesTest extends TestCase
         $this->assertFalse($response->json('meta.can_edit'));
     }
 
+    public function test_cargar_mas_trae_la_pagina_siguiente(): void
+    {
+        $this->context();
+        $cashier = $this->user(['manage_pos_screen']);
+        foreach (range(1, 3) as $i) {
+            $this->sale($cashier, 10 + $i);
+        }
+
+        Sanctum::actingAs($cashier, ['*']);
+        $first = $this->withHeaders($this->headers)->getJson('/api/pos/my-recent-sales?page=1&per_page=2')->assertOk();
+        $second = $this->withHeaders($this->headers)->getJson('/api/pos/my-recent-sales?page=2&per_page=2')->assertOk();
+
+        $this->assertSame(1, $first->json('meta.current_page'));
+        $this->assertSame(2, $second->json('meta.current_page'));
+        $this->assertSame(2, $second->json('meta.last_page'));
+        $this->assertCount(2, $first->json('data'));
+        $this->assertCount(1, $second->json('data'));
+        $this->assertSame([], array_intersect(
+            array_column($first->json('data'), 'id'),
+            array_column($second->json('data'), 'id')
+        ));
+    }
+
     public function test_con_editar_mis_ventas_el_cajero_edita_solo_las_suyas(): void
     {
         $this->context();

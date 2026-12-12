@@ -315,7 +315,10 @@ class SaleAPIController extends AppBaseController
         }
 
         $perPage = min(max((int) $request->get('per_page', 10), 1), 30);
-        $page = $query->paginate($perPage);
+        // La página se pasa explícita: los repositorios cambian el lector
+        // global de página a page[number] y aquí se envía page=N.
+        $pageNumber = max((int) $request->get('page', 1), 1);
+        $page = $query->paginate($perPage, ['*'], 'page', $pageNumber);
         $canEdit = $user->can('manage_sale') || $user->can('edit_own_sales');
 
         $sales = collect($page->items())->map(fn (Sale $sale) => [
