@@ -58,6 +58,7 @@ import PosCloseRegisterDetailsModel from "../../components/posRegister/PosCloseR
 import { addToast } from "../../store/action/toastAction";
 import OfflineCatalogStatus from "./offline/OfflineCatalogStatus";
 import OfflineSalesModal from "./offline/OfflineSalesModal";
+import RecentSalesModal from "./recentSales/RecentSalesModal";
 import {
     enqueueOfflineSale,
     createClientUuid,
@@ -1290,6 +1291,7 @@ const PosMainPage = (props) => {
 
     const [lgShow, setLgShow] = useState(false);
     const [holdShow, setHoldShow] = useState(false);
+    const [showRecentSales, setShowRecentSales] = useState(false);
 
     const onClickDetailsModel = (isDetails = null) => {
         setLgShow(true);
@@ -1366,6 +1368,7 @@ const PosMainPage = (props) => {
                             <HeaderAllButton
                                 holdListData={holdListData}
                                 goToHoldScreen={onClickHoldModel}
+                                goToRecentSales={catalogStatus.online ? () => setShowRecentSales(true) : null}
                                 goToDetailScreen={onClickDetailsModel}
                                 onClickFullScreen={onClickFullScreen}
                                 opneCalculator={openCalculator}
@@ -1646,6 +1649,14 @@ const PosMainPage = (props) => {
                 showCloseDetailsModal={showCloseDetailsModal}
                 handleCloseRegisterDetails={handleCloseRegisterDetails}
                 setShowCloseDetailsModal={setShowCloseDetailsModal}
+            />
+            <RecentSalesModal
+                show={showRecentSales}
+                onHide={() => setShowRecentSales(false)}
+                cartCount={updateProducts.length}
+                currency={frontSetting?.value?.currency_symbol || "$"}
+                frontSetting={frontSetting}
+                allConfigData={allConfigData}
             />
             <OfflineSalesModal
                 show={showOfflineSales}

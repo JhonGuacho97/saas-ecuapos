@@ -441,6 +441,7 @@
     "role.permission.manage_my-sales": "Gestionar mis ventas",
     "role.permission.manage_pos_screen": "Gestionar pantalla POS",
     "role.permission.manage_sale": "Gestionar ventas",
+    "role.permission.edit_own_sales": "Editar mis ventas",
     "role.permission.manage_sale_return": "Gestionar devoluciones de venta",
     "role.permission.manage_quotations": "Gestionar cotizaciones",
     "role.permission.manage_electronic_invoices": "Gestionar facturas electrónicas",

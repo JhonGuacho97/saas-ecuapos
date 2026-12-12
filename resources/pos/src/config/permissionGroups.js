@@ -40,6 +40,7 @@ const SLUG_TO_GROUP = {
     manage_pos_screen: 'general',
 
     manage_sale: 'sales',
+    edit_own_sales: 'sales',
     manage_sale_return: 'sales',
     manage_quotations: 'sales',
     manage_electronic_invoices: 'sales',

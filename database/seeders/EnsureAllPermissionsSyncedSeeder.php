@@ -42,6 +42,7 @@ class EnsureAllPermissionsSyncedSeeder extends Seeder
             'override_pos_price' => 'Modificar precio en el POS',
             'manage_purchase' => 'Manage Purchase',
             'manage_sale' => 'Manage Sale',
+            'edit_own_sales' => 'Editar mis ventas',
             'manage_purchase_return' => 'Manage Purchase Return',
             'manage_sale_return' => 'Manage Sale Return',
             'manage_login_logs' => 'Manage Login Logs',

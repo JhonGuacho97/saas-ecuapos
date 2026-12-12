@@ -855,6 +855,11 @@ class SaleRepository extends BaseRepository
             $this->generateBarcode($sale->reference_code);
             $sale['barcode_image_url'] = Storage::url('sales/barcode-' . $sale->reference_code . '.png');
             $sale = $this->updateSaleCalculation($input, $id);
+            $paymentsEdited = array_key_exists('payments_edit', $input);
+            if ($paymentsEdited) {
+                $this->syncSalePayments($sale, is_array($input['payments_edit']) ? $input['payments_edit'] : []);
+            }
+            $this->refreshPaymentSummary($sale, $paymentsEdited);
             DB::commit();
 
             return $sale;
@@ -862,6 +867,191 @@ class SaleRepository extends BaseRepository
             DB::rollBack();
             throw new UnprocessableEntityHttpException($e->getMessage());
         }
+    }
+
+    /**
+     * Motivo por el que los cobros de la venta no se pueden cambiar, o
+     * null. La forma de pago ya viaja en el comprobante autorizado.
+     */
+    public function salePaymentsLock(Sale $sale): ?string
+    {
+        if ($sale->electronicInvoice && $sale->electronicInvoice->estado === 'AUTORIZADA') {
+            return 'La factura electrónica ya está autorizada por el SRI: la forma de pago no se puede cambiar.';
+        }
+
+        return null;
+    }
+
+    public function paymentLock(SalesPayment $payment): ?string
+    {
+        if ($payment->posRegister && $payment->posRegister->closed_at) {
+            return 'La caja donde se cobró este pago ya está cerrada.';
+        }
+        if ((int) $payment->payment_type === SalesPayment::BANK_TRANSFER
+            && $payment->reconciliation_status === SalesPayment::RECONCILIATION_VERIFIED) {
+            return 'La transferencia ya fue conciliada.';
+        }
+
+        return null;
+    }
+
+    public function paymentLines(Sale $sale): array
+    {
+        $sale->loadMissing(['payments.posRegister', 'electronicInvoice']);
+
+        return [
+            'locked_reason' => $this->salePaymentsLock($sale),
+            'credited_amount' => round($sale->creditedAmount(), 2),
+            'lines' => $sale->payments->sortBy('id')->values()->map(fn (SalesPayment $payment) => [
+                'id' => $payment->id,
+                'payment_type' => (int) $payment->payment_type,
+                'amount' => round((float) $payment->amount, 2),
+                'reference' => $payment->reference,
+                'payment_date' => $payment->payment_date ? Carbon::parse($payment->payment_date)->format('Y-m-d') : null,
+                'locked_reason' => $this->paymentLock($payment),
+            ])->all(),
+        ];
+    }
+
+    /**
+     * Deja los cobros de la venta como vienen de «Cobro» en editar venta:
+     * cambia forma de pago y monto, agrega y quita. Lo bloqueado (caja
+     * cerrada, transferencia conciliada, factura autorizada) no se toca.
+     * El efectivo en caja lo corrige SalesPaymentObserver.
+     */
+    private function syncSalePayments(Sale $sale, array $lines): void
+    {
+        $existing = SalesPayment::with('posRegister')->where('sale_id', $sale->id)->lockForUpdate()->get()->keyBy('id');
+        $validTypes = [SalesPayment::CASH, SalesPayment::CHEQUE, SalesPayment::BANK_TRANSFER, SalesPayment::OTHER];
+        $keep = [];
+        $updates = [];
+        $creates = [];
+        $total = 0.0;
+
+        foreach ($lines as $line) {
+            $type = (int) ($line['payment_type'] ?? 0);
+            $amount = round((float) ($line['amount'] ?? 0), 2);
+            $reference = trim((string) ($line['reference'] ?? '')) ?: null;
+            if (! in_array($type, $validTypes, true)) {
+                throw new UnprocessableEntityHttpException('Elige la forma de pago de cada cobro.');
+            }
+            if ($amount <= 0) {
+                throw new UnprocessableEntityHttpException('Cada cobro debe tener un monto mayor a cero.');
+            }
+            $total += $amount;
+
+            $id = empty($line['id']) ? null : (int) $line['id'];
+            if ($id === null) {
+                $creates[] = [$type, $amount, $reference];
+                continue;
+            }
+            $payment = $existing->get($id);
+            if (! $payment) {
+                throw new UnprocessableEntityHttpException('Uno de los cobros ya no pertenece a esta venta. Recarga la página.');
+            }
+            $keep[] = $id;
+            if ((int) $payment->payment_type !== $type
+                || abs((float) $payment->amount - $amount) >= 0.005
+                || ($payment->reference ?: null) !== $reference) {
+                $updates[] = [$payment, $type, $amount, $reference];
+            }
+        }
+        $removed = $existing->except($keep);
+        if (! $updates && ! $creates && $removed->isEmpty()) {
+            return;
+        }
+
+        $sale->loadMissing('electronicInvoice');
+        if ($reason = $this->salePaymentsLock($sale)) {
+            throw new UnprocessableEntityHttpException($reason);
+        }
+        foreach ($updates as [$payment]) {
+            if ($reason = $this->paymentLock($payment)) {
+                throw new UnprocessableEntityHttpException($reason.' Ese cobro no se puede cambiar.');
+            }
+        }
+        foreach ($removed as $payment) {
+            if ($reason = $this->paymentLock($payment)) {
+                throw new UnprocessableEntityHttpException($reason.' Ese cobro no se puede quitar.');
+            }
+        }
+        $available = round((float) $sale->grand_total - $sale->creditedAmount(), 2);
+        if (round($total, 2) - $available > 0.004) {
+            throw new UnprocessableEntityHttpException(sprintf(
+                'Los cobros suman $%s y superan el saldo de la venta ($%s).',
+                number_format($total, 2, '.', ''),
+                number_format($available, 2, '.', '')
+            ));
+        }
+
+        foreach ($removed as $payment) {
+            $payment->delete();
+        }
+        foreach ($updates as [$payment, $type, $amount, $reference]) {
+            $typeChanged = (int) $payment->payment_type !== $type;
+            $amountChanged = abs((float) $payment->amount - $amount) >= 0.005;
+            $payment->fill(['payment_type' => $type, 'amount' => $amount, 'reference' => $reference]);
+            if ($typeChanged || $amountChanged) {
+                // El vuelto entregado ya no aplica al nuevo cobro.
+                $payment->received_amount = $amount;
+            }
+            if ($typeChanged) {
+                $payment->fill([
+                    'reconciliation_status' => SalesPayment::RECONCILIATION_PENDING,
+                    'reconciliation_note' => null,
+                    'reconciled_at' => null,
+                    'reconciled_by' => null,
+                ]);
+            }
+            $payment->save();
+        }
+        foreach ($creates as [$type, $amount, $reference]) {
+            SalesPayment::create([
+                'sale_id' => $sale->id,
+                'payment_date' => Carbon::now('America/Guayaquil')->toDateString(),
+                'payment_type' => $type,
+                'amount' => $amount,
+                'received_amount' => $amount,
+                'reference' => $reference,
+            ]);
+        }
+    }
+
+    /**
+     * Monto pagado, estado y forma de pago salen de los cobros guardados.
+     * Ventas antiguas sin cobros registrados conservan lo que tenían.
+     */
+    private function refreshPaymentSummary(Sale $sale, bool $paymentsEdited): void
+    {
+        $sale->refresh();
+        $payments = SalesPayment::where('sale_id', $sale->id)->orderBy('id')->get();
+        $total = round((float) $sale->grand_total, 2);
+        $credited = round($sale->creditedAmount(), 2);
+
+        if ($payments->isEmpty() && ! $paymentsEdited) {
+            $paid = round((float) $sale->paid_amount, 2);
+            if ($paid <= 0) {
+                return;
+            }
+        } else {
+            $paid = round((float) $payments->sum('amount'), 2);
+            if ($paid + $credited - $total > 0.004) {
+                throw new UnprocessableEntityHttpException(sprintf(
+                    'Lo cobrado ($%s) supera el nuevo total de la venta ($%s). Ajusta los cobros en la sección Cobro.',
+                    number_format($paid, 2, '.', ''),
+                    number_format($total, 2, '.', '')
+                ));
+            }
+        }
+
+        $status = $paid + $credited >= $total - 0.004
+            ? Sale::PAID
+            : ($paid > 0 ? Sale::PARTIAL_PAID : Sale::UNPAID);
+        $sale->update([
+            'paid_amount' => $paid,
+            'payment_status' => $status,
+            'payment_type' => $payments->isNotEmpty() ? (int) $payments->first()->payment_type : $sale->payment_type,
+        ]);
     }
 
     public function updateItem($saleItem, $warehouseId, $saleId): bool
@@ -955,13 +1145,8 @@ class SaleRepository extends BaseRepository
 
         $input['grand_total'] += $input['shipping'];
 
-        $sale->first();
-        $saleExistGrandTotal = $sale->grand_total;
-
-        if ($input['payment_status'] == Sale::PAID && $input['grand_total'] > $saleExistGrandTotal) {
-            $input['payment_status'] = Sale::PARTIAL_PAID;
-        }
-
+        // Lo cobrado (monto pagado, estado y forma de pago) no viene del
+        // formulario: lo recalcula refreshPaymentSummary() desde los cobros.
         $saleInputArray = Arr::only($input, [
             'customer_id',
             'warehouse_id',
@@ -970,13 +1155,9 @@ class SaleRepository extends BaseRepository
             'discount',
             'shipping',
             'grand_total',
-            'received_amount',
-            'paid_amount',
-            'payment_type',
             'note',
             'date',
             'status',
-            'payment_status',
         ]);
         $sale->update($saleInputArray);
 

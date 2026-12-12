@@ -30,6 +30,7 @@ import SaleCustomerField from './SaleCustomerField';
 import { updatePosCustomer } from '../../store/action/pos/customerAction';
 import '../../assets/scss/custom/pages/sale-desk.scss';
 import apiConfig from '../../config/apiConfig';
+import SalePaymentsEditor from './SalePaymentsEditor';
 
 const SalesForm = (props) => {
     const {
@@ -68,6 +69,8 @@ const SalesForm = (props) => {
     const [customerDraft, setCustomerDraft] = useState(null);
     const [adjustOpen, setAdjustOpen] = useState(false);
     const [notesOpen, setNotesOpen] = useState(Boolean(singleSale?.notes));
+    // Cobros de «Cobro» al editar (null mientras cargan o si fallaron).
+    const [payEdit, setPayEdit] = useState(null);
     // Efectivo que entrega el cliente (opcional) para calcular el cambio.
     const [cashReceived, setCashReceived] = useState('');
     const adjustRef = useRef(null);
@@ -205,15 +208,20 @@ const SalesForm = (props) => {
             dispatch(addToast({ text: getFormattedMessage('purchase.product-list.validate.message'), type: toastType.ERROR }))
         } else if (!saleValue.status_id) {
             error['status_id'] = getFormattedMessage("globally.status.validate.label")
-        } else if (!saleValue.payment_status) {
+        } else if (isEdit && payEdit && !payEdit.locked && payEdit.lines.some((line) => !(Number(line.amount) > 0))) {
+            dispatch(addToast({ text: 'Cada cobro debe tener un monto mayor a cero.', type: toastType.ERROR }))
+        } else if (isEdit && payEdit && !payEdit.locked
+            && payEdit.lines.reduce((sum, line) => sum + Number(line.amount || 0), 0) - (Number(calculateCartTotalAmount(updateProducts, saleValue)) - payEdit.credited) > 0.004) {
+            dispatch(addToast({ text: 'Los cobros superan el total de la venta. Ajusta los montos en Cobro.', type: toastType.ERROR }))
+        } else if (!isEdit && !saleValue.payment_status) {
             error['payment_status'] = getFormattedMessage("globally.payment.status.validate.label")
-        } else if (!saleValue.payment_type) {
+        } else if (!isEdit && !saleValue.payment_type) {
             error['payment_type'] = getFormattedMessage("globally.payment.type.validate.label")
         } else if (Number(saleValue.payment_status?.value) === 3 && (!(Number(saleValue.initial_payment_amount) > 0) || Number(saleValue.initial_payment_amount) >= Number(calculateCartTotalAmount(updateProducts, saleValue)))) {
             dispatch(addToast({ text: 'El abono inicial debe ser mayor a cero y menor al total de la venta.', type: toastType.ERROR }))
         } else if (cash.missing > 0) {
             error['cash_received'] = `El efectivo recibido no alcanza: faltan ${frontSetting.value?.currency_symbol || '$'}${cash.missing.toFixed(2)}.`;
-        } else if (creditProfile?.credit_enabled) {
+        } else if (!isEdit && creditProfile?.credit_enabled) {
             const total = Number(calculateCartTotalAmount(updateProducts, saleValue));
             const paid = Number(saleValue.payment_status?.value) === 1 ? total : Number(saleValue.initial_payment_amount || 0);
             const newBalance = Math.max(0, total - paid);
@@ -382,6 +390,15 @@ const SalesForm = (props) => {
         // Pagado en efectivo con monto recibido: se manda como en el POS
         // (lista de pagos). El servidor guarda lo entregado y descuenta el
         // cambio, que no cuenta como ingreso. Sin monto, queda como antes.
+        // Al editar se mandan los cobros tal como quedaron en «Cobro».
+        if (singleSale && !isQuotation && payEdit && !payEdit.locked) {
+            formValue.payments_edit = payEdit.lines.map((line) => ({
+                id: line.id || null,
+                payment_type: Number(line.payment_type),
+                amount: Number(line.amount || 0),
+                reference: line.reference || null,
+            }));
+        }
         const cash = getCashInfo();
         if (cash.entered && cash.status === 1 && cash.missing === 0) {
             formValue.received_amount = cash.received;
@@ -395,7 +412,7 @@ const SalesForm = (props) => {
         const valid = handleValidation();
         if (valid) {
             if (singleSale && !isQuotation) {
-                editSale(id, prepareFormData(saleValue), navigate);
+                editSale(id, prepareFormData(saleValue), navigate, backTo);
             } else {
                 addSaleData(prepareFormData(saleValue), emitirFacturaSri);
                 setSaleValue(saleValue);
@@ -754,6 +771,8 @@ const SalesForm = (props) => {
                                 <small className='sale-desk__error'>{errors['payment_status'] || errors['payment_type'] || errors['status_id']}</small>
                             )}
                         </>
+                    ) : isEdit ? (
+                        <SalePaymentsEditor saleId={id} grandTotal={grandTotal} currency={currency} onChange={setPayEdit} />
                     ) : (
                         <p className='sale-desk__pay-note'><i className='bi bi-info-circle' /> Los cobros de esta venta se registran desde la lista de ventas.</p>
                     )}

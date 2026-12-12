@@ -459,6 +459,7 @@
     "role.permission.manage_my-sales": "Manage Seller Dashboard",
     "role.permission.manage_pos_screen": "Manage Pos Screen",
     "role.permission.manage_sale": "Manage Sale",
+    "role.permission.edit_own_sales": "Edit my sales",
     "role.permission.manage_sale_return": "Manage Sale Return",
     "role.permission.manage_quotations": "Manage Quotations",
     "role.permission.manage_electronic_invoices": "Manage Electronic Invoices",

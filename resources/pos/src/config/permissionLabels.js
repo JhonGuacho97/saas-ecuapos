@@ -16,6 +16,7 @@ const SLUG_TO_LABEL_KEY = {
     manage_pos_screen: 'role.permission.manage_pos_screen',
 
     manage_sale: 'role.permission.manage_sale',
+    edit_own_sales: 'role.permission.edit_own_sales',
     manage_sale_return: 'role.permission.manage_sale_return',
     manage_quotations: 'role.permission.manage_quotations',
     manage_electronic_invoices: 'role.permission.manage_electronic_invoices',

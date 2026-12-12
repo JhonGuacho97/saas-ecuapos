@@ -411,9 +411,8 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
 
     //sale
     Route::middleware('permission:manage_sale')->group(function () {
-        Route::resource('sales', SaleAPIController::class)->except(['index', 'store']);
+        Route::resource('sales', SaleAPIController::class)->except(['index', 'store', 'edit', 'update']);
         Route::get('sale-pdf-download/{sale}', [SaleAPIController::class, 'pdfDownload'])->name('sale-pdf-download');
-        Route::get('sale-info/{sale}', [SaleAPIController::class, 'saleInfo'])->name('sale-info');
 
         Route::post('sales/{sale}/capture-payment', [SalesPaymentAPIController::class, 'createSalePayment']);
         Route::get('sales/{sale}/payments', [SalesPaymentAPIController::class, 'getAllPayments']);
@@ -441,6 +440,22 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
     // acá no deja ver las ventas de otros vendedores.
     Route::middleware('permission:manage_sale|manage_my-sales')->group(function () {
         Route::get('sales', [SaleAPIController::class, 'index'])->name('sales.index');
+    });
+    // Editar venta: con manage_sale, cualquiera; con edit_own_sales, solo
+    // las propias (lo valida SaleAPIController::authorizeSaleEdit).
+    Route::middleware('permission:manage_sale|edit_own_sales')->group(function () {
+        Route::get('sales/{sale}/edit', [SaleAPIController::class, 'edit'])->name('sales.edit');
+        Route::match(['put', 'patch'], 'sales/{sale}', [SaleAPIController::class, 'update'])->name('sales.update');
+        Route::get('sales/{sale}/payment-lines', [SaleAPIController::class, 'paymentLines']);
+    });
+    // «Mis ventas recientes» del POS: siempre las del usuario que inició sesión.
+    Route::middleware('permission:manage_pos_screen')->group(function () {
+        Route::get('pos/my-recent-sales', [SaleAPIController::class, 'myRecentSales']);
+    });
+    // Ticket de una venta: con manage_sale, cualquiera; desde el POS, solo
+    // las propias (lo valida SaleAPIController::saleInfo).
+    Route::middleware('permission:manage_sale|manage_pos_screen')->group(function () {
+        Route::get('sale-info/{sale}', [SaleAPIController::class, 'saleInfo'])->name('sale-info');
     });
 
     Route::resource('holds', HoldAPIController::class)

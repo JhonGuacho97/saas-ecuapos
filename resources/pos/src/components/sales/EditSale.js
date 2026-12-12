@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { connect } from 'react-redux';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import SalesForm from './SalesForm';
 import MasterLayout from '../MasterLayout';
 import { editSale, fetchSale } from '../../store/action/salesAction';
@@ -19,6 +19,8 @@ dayjs.extend( utc );
 const EditSale = ( props ) => {
     const { fetchSale, sales, customers, fetchAllCustomer, warehouses, fetchAllWarehouses, isLoading } = props;
     const { id } = useParams();
+    // Desde «Mis ventas recientes» del POS se vuelve al POS al guardar.
+    const fromPos = new URLSearchParams( useLocation().search ).get( 'from' ) === 'pos';
 
     useEffect( () => {
         fetchAllCustomer();
@@ -109,7 +111,8 @@ const EditSale = ( props ) => {
         <MasterLayout>
             <TopProgressBar />
             {isLoading ? <Spinner /> :
-                <SalesForm singleSale={itemsValue} id={id} customers={customers} warehouses={warehouses} />}
+                <SalesForm singleSale={itemsValue} id={id} customers={customers} warehouses={warehouses}
+                    backTo={fromPos ? '/app/pos' : '/app/sales'} />}
         </MasterLayout>
     )
 };

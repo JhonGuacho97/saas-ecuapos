@@ -9,7 +9,7 @@ import { getFormattedMessage } from '../../../shared/sharedMethod';
 import PosRegisterOpenAlertModel from '../../../components/posRegister/PosRegisterOpenAlertModel';
 
 const HeaderAllButton = ( props ) => {
-    const { setOpneCalculator, opneCalculator, goToDetailScreen, goToHoldScreen, holdListData, handleClickCloseRegister } = props
+    const { setOpneCalculator, opneCalculator, goToDetailScreen, goToHoldScreen, goToRecentSales, holdListData, handleClickCloseRegister } = props
     const [ isFullscreen, setIsFullscreen ] = useState( false );
     const [ showROAlertModel, setShowROAlertModel ] = useState( false )
     const [ showMoreActions, setShowMoreActions ] = useState( false )
@@ -48,6 +48,17 @@ const HeaderAllButton = ( props ) => {
                     </Nav.Link>
                     <div className='hold-list-badge'>{holdListData.length ? holdListData.length : 0}</div>
                 </Nav.Item>
+                {/* Mis ventas recientes: reimprimir el ticket o editar la venta. */}
+                {goToRecentSales && (
+                    <Nav.Item className='d-flex align-items-center justify-content-center ms-3'>
+                        <Nav.Link title="Mis ventas recientes" aria-label="Mis ventas recientes" className='pe-0 ps-1' onClick={( e ) => {
+                            e.stopPropagation();
+                            goToRecentSales()
+                        }}>
+                            <i className="bi bi-receipt-cutoff fa-2x" />
+                        </Nav.Link>
+                    </Nav.Item>
+                )}
                 {/*full screen icon*/}
                 <Nav.Item className='ms-3 d-flex align-items-center justify-content-center'>
                     {isFullscreen === true ?

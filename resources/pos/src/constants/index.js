@@ -641,6 +641,9 @@ export const Permissions = {
     MANAGE_POS_SCREEN: "manage_pos_screen",
     OVERRIDE_POS_PRICE: "override_pos_price",
     MANAGE_SALE: "manage_sale",
+    EDIT_OWN_SALES: "edit_own_sales",
+    // Editar venta: cualquiera (manage_sale) o solo las propias.
+    SALE_EDIT_ACCESS: "manage_sale|edit_own_sales",
     MANAGE_SALE_RETURN: "manage_sale_return",
     MANAGE_REPORT: "manage_report",
     MANAGE_PRINT_BARCODE: "manage_print_barcode",

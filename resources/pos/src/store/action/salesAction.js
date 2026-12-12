@@ -151,7 +151,7 @@ export const addSale = (sale, navigate, emitirFacturaSri = false, onSuccess = nu
         });
 };
 
-export const editSale = (saleId, sale, navigate) => async (dispatch) => {
+export const editSale = (saleId, sale, navigate, redirectTo = "/app/sales") => async (dispatch) => {
     dispatch(setSavingButton(true));
     await apiConfig
         .patch(apiBaseURL.SALES + "/" + saleId, sale)
@@ -161,7 +161,7 @@ export const editSale = (saleId, sale, navigate) => async (dispatch) => {
                     text: getFormattedMessage("sale.success.edit.message"),
                 })
             );
-            navigate("/app/sales");
+            navigate(redirectTo);
             dispatch({
                 type: saleActionType.EDIT_SALE,
                 payload: response.data.data,

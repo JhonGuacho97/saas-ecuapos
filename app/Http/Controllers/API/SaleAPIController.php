@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 /**
@@ -266,13 +267,104 @@ class SaleAPIController extends AppBaseController
     public function edit(Sale $sale): SaleResource
     {
         $this->authorizeWarehouseAccess($sale->warehouse_id);
+        $this->authorizeSaleEdit($sale);
         $sale = $sale->load('saleItems.product.stocks', 'saleItems.productPresentation.variationType', 'warehouse');
 
         return new SaleResource($sale);
     }
 
+    /**
+     * Cobros de la venta para la sección «Cobro» de editar venta, con lo
+     * que no se puede cambiar (caja cerrada, transferencia conciliada o
+     * factura autorizada).
+     */
+    public function paymentLines(Sale $sale): JsonResponse
+    {
+        $this->authorizeWarehouseAccess($sale->warehouse_id);
+        $this->authorizeSaleEdit($sale);
+
+        return $this->sendResponse($this->saleRepository->paymentLines($sale), 'Sale payments retrieved successfully');
+    }
+
+    /**
+     * «Mis ventas recientes» del POS: solo las ventas de quien inició
+     * sesión, en la tienda actual (y su bodega, si tiene una asignada),
+     * aunque sea administrador.
+     */
+    public function myRecentSales(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        $query = Sale::query()
+            ->where('user_id', $user->id)
+            ->with(['customer', 'payments', 'electronicInvoice'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if ($restricted = $this->restrictedWarehouseId()) {
+            $query->where('warehouse_id', $restricted);
+        }
+        if ($storeId = $this->currentStoreId()) {
+            $query->whereHas('warehouse', fn ($q) => $q->where('store_id', $storeId));
+        }
+        $search = trim((string) $request->get('search', ''));
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('reference_code', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        $perPage = min(max((int) $request->get('per_page', 10), 1), 30);
+        $page = $query->paginate($perPage);
+        $canEdit = $user->can('manage_sale') || $user->can('edit_own_sales');
+
+        $sales = collect($page->items())->map(fn (Sale $sale) => [
+            'id' => $sale->id,
+            'reference_code' => $sale->reference_code,
+            'created_at' => optional($sale->created_at)->toIso8601String(),
+            'date' => $sale->date,
+            'customer_name' => $sale->customer->name ?? 'Consumidor final',
+            'grand_total' => round((float) $sale->grand_total, 2),
+            'paid_amount' => round((float) $sale->paid_amount, 2),
+            'payment_status' => (int) $sale->payment_status,
+            'is_return' => (int) $sale->is_return,
+            'payments' => $sale->payments->sortBy('id')->values()->map(fn (SalesPayment $payment) => [
+                'payment_type' => (int) $payment->payment_type,
+                'amount' => round((float) $payment->amount, 2),
+            ])->all(),
+            'invoice_status' => $sale->electronicInvoice->estado ?? null,
+        ])->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => $sales,
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'total' => $page->total(),
+                'can_edit' => $canEdit,
+            ],
+        ]);
+    }
+
+    /**
+     * Con manage_sale se edita cualquier venta; con edit_own_sales, solo
+     * las que registró el mismo usuario.
+     */
+    private function authorizeSaleEdit(Sale $sale): void
+    {
+        $user = Auth::user();
+        if ($user->can('manage_sale')) {
+            return;
+        }
+        if (! $user->can('edit_own_sales') || (int) $sale->user_id !== (int) $user->id) {
+            throw new AccessDeniedHttpException('Solo puedes editar tus propias ventas.');
+        }
+    }
+
     public function update(UpdateSaleRequest $request, $id): SaleResource
     {
+        $this->authorizeSaleEdit(Sale::findOrFail($id));
         $this->authorizeWarehouseAccess(Sale::findOrFail($id)->warehouse_id);
         $this->authorizeWarehouseAccess($request->input('warehouse_id'));
         $this->authorizeStoreModelId(Customer::class, $request->input('customer_id'));
@@ -361,6 +453,9 @@ class SaleAPIController extends AppBaseController
     public function saleInfo(Sale $sale): JsonResponse
     {
         $this->authorizeWarehouseAccess($sale->warehouse_id);
+        if (! Auth::user()->can('manage_sale') && (int) $sale->user_id !== (int) Auth::id()) {
+            throw new AccessDeniedHttpException('Solo puedes ver el ticket de tus propias ventas.');
+        }
         $sale = $sale->load([
             'saleItems.product.variationType',
             'saleItems.productPresentation.variationType',

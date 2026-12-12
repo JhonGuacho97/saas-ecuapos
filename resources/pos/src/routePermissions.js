@@ -60,7 +60,7 @@ export const routePermissions = [
     { path: "/payment", permission: Permissions.MANAGE_USER },
     { path: "sales", permission: Permissions.MANAGE_SALE },
     { path: "sales/create", permission: Permissions.MANAGE_SALE },
-    { path: "sales/edit/:id", permission: Permissions.MANAGE_SALE },
+    { path: "sales/edit/:id", permission: Permissions.SALE_EDIT_ACCESS },
     { path: "sales/return/:id", permission: Permissions.MANAGE_SALE_RETURN },
     { path: "sales/return/edit/:id", permission: Permissions.MANAGE_SALE_RETURN },
     { path: "quotations", permission: Permissions.MANAGE_QUOTATION },
