@@ -13,10 +13,25 @@ const Highlight = ({ text, query }) => (
     </>
 );
 
+// Foto pequeña del producto; si no tiene o no carga, un cuadrito con
+// el ícono de caja para que la lista quede alineada.
+const Thumb = ({ src }) => {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => setFailed(false), [src]);
+    return (
+        <span className="psearch__thumb" aria-hidden="true">
+            {src && !failed
+                ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+                : <i className="bi bi-box-seam" />}
+        </span>
+    );
+};
+
 /**
  * Buscador de productos con lista propia (sin búsqueda aproximada suelta).
  *
- * items: [{ id, code, name, variationLabel?, stock?, price? }]
+ * items: [{ id, code, name, variationLabel?, stock?, price?, image? }]
+ * showImages: muestra la foto de cada producto (solo en el POS).
  * onSelect(item): se eligió un producto de la lista (clic o Enter).
  * onSearch(query): se llama mientras se escribe (con una pequeña pausa);
  *   si devuelve true es que ya se agregó el producto (p. ej. un código de
@@ -33,6 +48,7 @@ const ProductSearchBox = ({
     inputProps = {},
     limit = 30,
     showPrice = true,
+    showImages = false,
 }) => {
     const [query, setQuery] = useState(initialQuery || '');
     const [open, setOpen] = useState(false);
@@ -158,6 +174,7 @@ const ProductSearchBox = ({
                                         onMouseEnter={() => setHighlighted(position)}
                                         onClick={() => choose(item)}
                                     >
+                                        {showImages && <Thumb src={item.image} />}
                                         <div className="psearch__main">
                                             <span className="psearch__name">
                                                 <Highlight text={item.name} query={query} />

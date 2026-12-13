@@ -40,6 +40,7 @@ const ProductSearchbar = (props) => {
             variationLabel: item.attributes.variation_product?.variation_type_name || null,
             stock: item.attributes.stock.quantity,
             price: item.attributes.product_price,
+            image: item.attributes.images?.imageUrls?.[0] || null,
         })), [posAllProducts]);
 
     // Se llama al confirmar el modal de presentaciones (código de barras o
@@ -289,6 +290,7 @@ const ProductSearchbar = (props) => {
                 placeholder={placeholderText("pos-globally.search.field.label")}
                 autoFocus={true}
                 inputProps={{ "data-test": "search-input" }}
+                showImages
             />
             <i className="bi bi-search fs-2 react-search-icon position-absolute top-0 bottom-0 d-flex align-items-center ms-2" />
             {presentationProduct && (
