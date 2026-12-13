@@ -43,9 +43,11 @@ export const bestCustomerReportAction =
                 );
             })
             .catch(({ response }) => {
+                // Sin respuesta = la petición se canceló al salir de la página.
+                if (!response) return;
                 dispatch(
                     addToast({
-                        text: response.data.message,
+                        text: response.data?.message || "No se pudo cargar el informe",
                         type: toastType.ERROR,
                     })
                 );

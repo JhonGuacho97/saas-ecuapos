@@ -8,7 +8,8 @@ import {
 } from "../../../shared/sharedMethod";
 import ReactDataTable from "../../../shared/table/ReactDataTable";
 import { connect } from "react-redux";
-import ReactSelect from "../../../shared/select/reactSelect";
+import ReportHeader from "../../../shared/components/report/ReportHeader";
+import "../report-workspace.scss";
 import { fetchAllWarehouses } from "../../../store/action/warehouseAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
@@ -79,9 +80,7 @@ const SuppliersReport = (props) => {
             sortable: true,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.name}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.name}</span>
                 );
             },
         },
@@ -138,25 +137,22 @@ const SuppliersReport = (props) => {
         <MasterLayout>
             <TopProgressBar />
             <TabTitle title={placeholderText("supplier.report.title")} />
-            {/*<div className='mx-auto mb-md-5 col-12 col-md-4'>*/}
-            {/*    {newArray &&*/}
-            {/*    <ReactSelect data={newArray} onChange={onWarehouseChange} defaultValue={newArray[0] ? {*/}
-            {/*        label: newArray[0].attributes.name,*/}
-            {/*        value: newArray[0].id*/}
-            {/*    } : ''}*/}
-            {/*                 title={getFormattedMessage('warehouse.title')} errors={''} isRequired*/}
-            {/*                 placeholder={placeholderText('purchase.select.warehouse.placeholder.label')}/>}*/}
-            {/*</div>*/}
-            <div className="pt-md-7">
-                <ReactDataTable
-                    columns={columns}
-                    // warehouseValue={warehouseValue}
-                    items={itemsValue}
-                    onChange={onChange}
-                    isLoading={isLoading}
-                    totalRows={totalRecord}
-                />
-            </div>
+            <main className="report-hub">
+                <ReportHeader current="/app/report/suppliers" />
+                <section className="report-workspace__panel report-hub__panel">
+                    <div className="report-hub__panel-head">
+                        <h2>Compras por proveedor</h2>
+                    </div>
+                    <ReactDataTable
+                        columns={columns}
+                        // warehouseValue={warehouseValue}
+                        items={itemsValue}
+                        onChange={onChange}
+                        isLoading={isLoading}
+                        totalRows={totalRecord}
+                    />
+                </section>
+            </main>
         </MasterLayout>
     );
 };

@@ -73,6 +73,8 @@ const PurchaseReturnTab = (props) => {
         },
         {
             name: getFormattedMessage("supplier.table.name.column.title"),
+            // Siempre es el mismo proveedor de la página.
+            omit: true,
             selector: (row) => row.supplier_name,
             sortField: "supplier_name",
             sortable: false,
@@ -136,23 +138,6 @@ const PurchaseReturnTab = (props) => {
         fetchSupplierPurchaseReturnReport(id, filter, true);
     };
 
-    const onExcelClick = () => {
-        apiConfig
-            .get(
-                apiBaseURL.SUPPLIER_PURCHASE_RETURN_EXCEL + "?supplier_id=" + id
-            )
-            .then(async (response) => {
-                await downloadAuthenticatedFile(response.data.data.purchase_return_excel_url, { filename: "devoluciones-proveedor.xlsx" });
-            })
-            .catch(({ response }) => {
-                dispatch(
-                    addToast({
-                        text: response.data.message,
-                        type: toastType.ERROR,
-                    })
-                );
-            });
-    };
 
     return (
         <ReactDataTable
@@ -162,8 +147,6 @@ const PurchaseReturnTab = (props) => {
             warehouseValue={warehouseValue}
             isLoading={isLoading}
             totalRows={totalRecord}
-            isEXCEL
-            onExcelClick={onExcelClick}
         />
     );
 };

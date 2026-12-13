@@ -39,6 +39,9 @@ class ExpenseAPIController extends AppBaseController
         if ($request->get('warehouse_id')) {
             $expenses->where('warehouse_id', $request->get('warehouse_id'));
         }
+        if ($request->get('start_date') && $request->get('end_date')) {
+            $expenses->whereBetween('date', [$request->get('start_date'), $request->get('end_date')]);
+        }
         $search = $request->filter['search'] ?? '';
         $warehouse = (Warehouse::active()->where('name', 'LIKE', "%$search%")->get()->count() != 0);
         if ($warehouse) {

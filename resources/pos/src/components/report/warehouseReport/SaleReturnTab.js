@@ -7,7 +7,6 @@ import {
 } from "../../../shared/sharedMethod";
 import { fetchSalesReturn } from "../../../store/action/salesReturnAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
-import { downloadExcel } from "../../../store/action/downloadReportAction";
 
 const SaleReturnTab = (props) => {
     const {
@@ -18,20 +17,13 @@ const SaleReturnTab = (props) => {
         frontSetting,
         fetchFrontSetting,
         warehouseValue,
-        downloadExcel,
+        dateRange,
         allConfigData,
     } = props;
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
         frontSetting.value.currency_symbol;
-    const [isWarehouseValue, setIsWarehouseValue] = useState(false);
-
-    useEffect(() => {
-        if (isWarehouseValue === true) {
-            downloadExcel(`sales-return-report-excel?warehouse_id=${warehouseValue.value}`, 'sale_return_excel_url', () => setIsWarehouseValue(false));
-        }
-    }, [isWarehouseValue]);
 
     useEffect(() => {
         fetchFrontSetting();
@@ -44,9 +36,7 @@ const SaleReturnTab = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
@@ -58,6 +48,7 @@ const SaleReturnTab = (props) => {
         },
         {
             name: getFormattedMessage("warehouse.title"),
+            omit: Boolean(warehouseValue?.value),
             selector: (row) => row.warehouse_name,
             sortField: "warehouse_name",
             sortable: false,
@@ -150,20 +141,15 @@ const SaleReturnTab = (props) => {
         fetchSalesReturn(filter, true);
     };
 
-    const onExcelClick = () => {
-        setIsWarehouseValue(true);
-    };
-
     return (
         <ReactDataTable
             columns={columns}
-            isEXCEL
             items={itemsValue}
             onChange={onChange}
             isLoading={isLoading}
             warehouseValue={warehouseValue}
+            dateRange={dateRange}
             totalRows={totalRecord}
-            onExcelClick={onExcelClick}
             isStatus
             isShowFilterField
         />
@@ -178,5 +164,4 @@ const mapStateToProps = (state) => {
 export default connect(mapStateToProps, {
     fetchFrontSetting,
     fetchSalesReturn,
-    downloadExcel,
 })(SaleReturnTab);

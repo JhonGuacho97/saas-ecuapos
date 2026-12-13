@@ -3,6 +3,7 @@ import { connect } from "react-redux";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import { placeholderText } from "../../../shared/sharedMethod";
 import { apiBaseURL } from "../../../constants";
 import apiConfig from "../../../config/apiConfig";
@@ -70,7 +71,10 @@ const ProductQuantityReport = ({ warehouses = [], productCategories = [], fetchA
 
     return <MasterLayout><TopProgressBar /><TabTitle title={placeholderText("product.quantity.alert.reports.title")} />
         <main className="inventory-report inventory-report--alerts">
-            <header className="inventory-report__header"><div><span className="inventory-report__eyebrow">REPOSICIÓN</span><h1>Alertas de inventario</h1><p>Prioriza agotados y productos que están llegando a su nivel mínimo.</p></div><div className="inventory-report__header-actions"><button type="button" className="inventory-button inventory-button--light" onClick={() => window.location.href = "#/app/report/report-stock"}><i className="bi bi-boxes" /> Ver existencias</button><button type="button" className="inventory-button inventory-button--primary" onClick={exportCsv} disabled={!rows.length}><i className="bi bi-download" /> Exportar vista</button></div></header>
+            <ReportHeader current="/app/report/report-product-quantity">
+                <button type="button" className="report-hub__button" onClick={() => window.location.href = "#/app/report/report-stock"}><i className="bi bi-boxes" aria-hidden="true" /> Ver existencias</button>
+                <ExportMenu title="Lo que se ve en la lista" items={[{ label: "CSV", icon: "bi-filetype-csv", onClick: exportCsv, disabled: !rows.length }]} />
+            </ReportHeader>
             <section className="inventory-kpis">{cards.map((item) => <button type="button" className={`inventory-kpi inventory-kpi--${item.tone}`} key={item.label} onClick={() => { setSeverity(item.filter); setPage(1); }}><span className="inventory-kpi__icon"><i className={`bi ${item.icon}`} /></span><span className="inventory-kpi__copy"><small>{item.label}</small><strong>{item.value}</strong><em>{item.detail}</em></span></button>)}</section>
             <section className="inventory-panel inventory-panel--filters">
                 <div className="inventory-filter inventory-filter--search"><label>Buscar producto</label><div><i className="bi bi-search" /><input value={search} onChange={changeFilter(setSearch)} placeholder="Nombre, SKU o código de barras" />{search && <button type="button" onClick={() => setSearch("")}><i className="bi bi-x" /></button>}</div></div>

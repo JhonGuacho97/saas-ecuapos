@@ -16,7 +16,6 @@ import {
 } from "../../../shared/sharedMethod";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { fetchExpenses } from "../../../store/action/expenseAction";
-import { downloadExcel } from "../../../store/action/downloadReportAction";
 
 const ExpensesTab = (props) => {
     const {
@@ -24,27 +23,20 @@ const ExpensesTab = (props) => {
         totalRecord,
         fetchExpenses,
         expenses,
-        downloadExcel,
         frontSetting,
         fetchFrontSetting,
         warehouseValue,
+        dateRange,
         allConfigData,
     } = props;
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
         frontSetting.value.currency_symbol;
-    const [isWarehouseValue, setIsWarehouseValue] = useState(false);
 
     useEffect(() => {
         fetchFrontSetting();
     }, []);
-
-    useEffect(() => {
-        if (isWarehouseValue === true) {
-            downloadExcel(`expense-report-excel?warehouse_id=${warehouseValue.value}`, 'expense_excel_url', () => setIsWarehouseValue(false));
-        }
-    }, [isWarehouseValue]);
 
     const itemsValue =
         currencySymbol &&
@@ -85,9 +77,7 @@ const ExpensesTab = (props) => {
             sortable: true,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
@@ -99,6 +89,7 @@ const ExpensesTab = (props) => {
         },
         {
             name: getFormattedMessage("warehouse.title"),
+            omit: Boolean(warehouseValue?.value),
             selector: (row) => row.warehouse_name,
             sortField: "warehouse_name",
             sortable: false,
@@ -122,20 +113,15 @@ const ExpensesTab = (props) => {
         fetchExpenses(filter, true);
     };
 
-    const onExcelClick = () => {
-        setIsWarehouseValue(true);
-    };
-
     return (
         <ReactDataTable
             columns={columns}
             items={itemsValue}
-            isEXCEL
             onChange={onChange}
             isLoading={isLoading}
             warehouseValue={warehouseValue}
+            dateRange={dateRange}
             totalRows={totalRecord}
-            onExcelClick={onExcelClick}
         />
     );
 };
@@ -147,5 +133,4 @@ const mapStateToProps = (state) => {
 export default connect(mapStateToProps, {
     fetchFrontSetting,
     fetchExpenses,
-    downloadExcel,
 })(ExpensesTab);

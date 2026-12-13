@@ -1,0 +1,600 @@
+// Informes con encabezado compacto: selector de informe en el título,
+// filtros en una fila, tarjetas que funcionan como pestañas y la tabla.
+.report-hub,
+.report-hub__header,
+.report-switcher,
+.report-hub__export {
+    --hub-primary: #2463eb;
+    --hub-primary-soft: #eef4ff;
+    --hub-border: #e3e8f0;
+    --hub-text: #172033;
+    --hub-muted: #6b778a;
+}
+
+.report-hub {
+    padding: 4px 0 24px;
+    color: var(--hub-text);
+}
+
+// ── Encabezado ──
+.report-hub__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    margin-bottom: 16px;
+}
+
+.report-switcher {
+    position: relative;
+}
+
+.report-switcher__trigger {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 8px 4px 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--hub-text);
+    cursor: pointer;
+
+    &:hover .report-switcher__title,
+    &:focus-visible .report-switcher__title {
+        color: var(--hub-primary);
+    }
+}
+
+.report-switcher__crumb {
+    color: var(--hub-muted);
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.report-switcher__title {
+    font-size: 26px;
+    font-weight: 750;
+    letter-spacing: -.01em;
+    line-height: 1.2;
+    transition: color .15s ease;
+}
+
+.report-switcher__chevron {
+    align-self: center;
+    color: var(--hub-muted);
+    font-size: 15px;
+    transition: transform .15s ease;
+
+    &.is-open {
+        transform: rotate(180deg);
+    }
+}
+
+.report-switcher__menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    width: 270px;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--hub-border);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, .12);
+}
+
+.report-switcher__group + .report-switcher__group {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid #eef1f6;
+}
+
+.report-switcher__group p {
+    margin: 6px 10px 4px;
+    color: #8a95a8;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.report-switcher__item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    color: var(--hub-text);
+    font-size: 13.5px;
+    font-weight: 500;
+    text-decoration: none;
+
+    i {
+        width: 16px;
+        color: var(--hub-muted);
+        font-size: 15px;
+    }
+
+    &:hover {
+        background: #f4f6fa;
+        color: var(--hub-text);
+    }
+
+    &.is-current {
+        background: var(--hub-primary-soft);
+        color: var(--hub-primary);
+
+        i {
+            color: var(--hub-primary);
+        }
+    }
+}
+
+// ── Filtros ──
+.report-hub__filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.report-hub__filter {
+    position: relative;
+}
+
+.report-hub__filter--warehouse {
+    width: 245px;
+
+    .report-hub__filter-icon {
+        position: absolute;
+        top: 50%;
+        left: 12px;
+        z-index: 2;
+        color: var(--hub-muted);
+        font-size: 14px;
+        pointer-events: none;
+        transform: translateY(-50%);
+    }
+
+    // ReactSelect trae su propio contenedor con margen y etiqueta.
+    > div,
+    .form-group,
+    .mb-3 {
+        margin: 0 !important;
+    }
+
+    .form-label,
+    .required {
+        display: none !important;
+    }
+
+    [class*="-control"] {
+        min-height: 40px !important;
+        padding-left: 28px !important;
+        border: 1px solid var(--hub-border) !important;
+        border-radius: 10px !important;
+        background: #fff !important;
+        box-shadow: none !important;
+        font-size: 13px;
+        cursor: pointer;
+
+        &:hover {
+            border-color: #c9d3e2 !important;
+        }
+    }
+}
+
+.report-hub__filter--date {
+    width: 210px;
+}
+
+// Selector de fechas en cualquier encabezado de informe.
+.report-hub__header {
+    .custom-dateRange-picker {
+        order: 0 !important;
+        width: 210px !important;
+        margin: 0 !important;
+    }
+
+    // Más específico que .form-control[readonly], que lo pinta de gris.
+    .custom-dateRange-picker .date-input.form-control {
+        height: 40px;
+        padding-left: 14px;
+        border: 1px solid var(--hub-border);
+        border-radius: 10px;
+        background: #fff !important;
+        box-shadow: none;
+        color: var(--hub-text);
+        font-size: 13px;
+        cursor: pointer;
+
+        &::placeholder {
+            color: var(--hub-text);
+        }
+    }
+
+    // Pérdidas y ganancias: sucursal, fechas y exportar en una fila.
+    .pl-report__actions {
+        align-items: center;
+        gap: 8px;
+    }
+
+    .pl-report__warehouse {
+        > span {
+            display: none;
+        }
+
+        select {
+            height: 40px;
+            border-color: var(--hub-border);
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+    }
+}
+
+.report-hub__export {
+    position: relative;
+}
+
+.report-hub__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--hub-border);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--hub-text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    i {
+        color: var(--hub-muted);
+    }
+
+    &:hover {
+        border-color: #c9d3e2;
+        background: #f8fafc;
+    }
+}
+
+.report-hub__export-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    min-width: 190px;
+    padding: 6px;
+    border: 1px solid var(--hub-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, .12);
+
+    p {
+        margin: 4px 10px 6px;
+        color: #8a95a8;
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--hub-text);
+        font-size: 13px;
+        font-weight: 500;
+        text-align: left;
+
+        i {
+            color: var(--hub-muted);
+            font-size: 15px;
+        }
+
+        &:hover:not(:disabled) {
+            background: #f4f6fa;
+        }
+
+        &:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+        }
+    }
+}
+
+// ── Tarjetas (también son las pestañas) ──
+.report-hub__kpis {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.report-hub__kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--hub-border);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--hub-text);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+
+    small {
+        color: var(--hub-muted);
+        font-size: 12.5px;
+        font-weight: 600;
+    }
+
+    strong {
+        overflow: hidden;
+        font-size: 20px;
+        font-weight: 750;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    span {
+        color: #8a95a8;
+        font-size: 12px;
+    }
+
+    &:hover {
+        border-color: #c9d3e2;
+    }
+
+    &.is-active {
+        border-color: #9dbbff;
+        background: var(--hub-primary-soft);
+        box-shadow: inset 0 0 0 1px #9dbbff;
+
+        small,
+        strong {
+            color: var(--hub-primary);
+        }
+    }
+}
+
+// Tarjetas solo informativas (no cambian de pestaña).
+.report-hub__kpi.is-static {
+    cursor: default;
+
+    &:hover {
+        border-color: var(--hub-border);
+    }
+
+    &.is-good strong {
+        color: #16834a;
+    }
+
+    &.is-due strong {
+        color: #b45309;
+    }
+}
+
+// ── Detalle de cliente ──
+.customer-detail-hub__header {
+    align-items: flex-end;
+}
+
+.customer-detail-hub__identity {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.customer-detail-hub__back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    color: var(--hub-muted);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+        color: var(--hub-primary);
+    }
+}
+
+.customer-detail-hub__name {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+
+    h1 {
+        margin: 0;
+        overflow: hidden;
+        color: var(--hub-text);
+        font-size: 22px;
+        font-weight: 750;
+        line-height: 1.25;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    p {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        margin: 3px 0 0;
+        color: var(--hub-muted);
+        font-size: 13px;
+
+        span {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+    }
+
+    > div {
+        min-width: 0;
+    }
+}
+
+.customer-detail-hub__avatar {
+    display: grid;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--hub-primary-soft);
+    color: var(--hub-primary);
+    font-size: 14px;
+    font-weight: 750;
+}
+
+.customer-detail-hub__kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.supplier-detail-hub__kpis {
+    grid-template-columns: repeat(2, minmax(0, 260px));
+}
+
+.customer-detail-hub .report-segments {
+    margin: 16px 20px 0;
+    width: fit-content;
+    max-width: calc(100% - 40px);
+}
+
+// ── Tabla ──
+.report-hub__panel {
+    overflow: visible;
+    border: 1px solid var(--hub-border);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: none;
+}
+
+.report-hub__panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    padding: 16px 20px 4px;
+
+    h2 {
+        margin: 0;
+        color: var(--hub-text);
+        font-size: 16px;
+        font-weight: 700;
+    }
+}
+
+.sales-totals-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin: 0;
+    color: var(--hub-muted);
+    font-size: 13px;
+
+    strong {
+        color: var(--hub-text);
+        font-weight: 650;
+
+        &.is-paid {
+            color: #16834a;
+        }
+    }
+}
+
+.sales-totals-inline__dot {
+    color: #c3cad6;
+}
+
+.report-hub__ref {
+    color: var(--hub-text);
+    font-weight: 600;
+}
+
+.report-hub .report-hub__panel .rdt_TableHeadRow {
+    min-height: 42px;
+    background: #fafbfd;
+    font-size: 11.5px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+@media (max-width: 1199.98px) {
+    .report-hub__kpis {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .customer-detail-hub__kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 767.98px) {
+    .report-hub__header {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .report-hub__filters {
+        justify-content: stretch;
+    }
+
+    .report-hub__filter--warehouse,
+    .report-hub__filter--date {
+        flex: 1 1 160px;
+        width: auto;
+    }
+
+    .report-switcher__title {
+        font-size: 22px;
+    }
+
+    .report-hub__kpis {
+        display: flex;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        scroll-snap-type: x mandatory;
+
+        .report-hub__kpi {
+            flex: 0 0 150px;
+            scroll-snap-align: start;
+        }
+    }
+
+    .report-hub__panel-head {
+        padding: 14px 14px 2px;
+    }
+
+    .customer-detail-hub__header {
+        align-items: stretch;
+    }
+
+    .customer-detail-hub__name h1 {
+        white-space: normal;
+    }
+
+    .customer-detail-hub .report-segments {
+        margin: 12px 12px 0;
+        max-width: calc(100% - 24px);
+    }
+}

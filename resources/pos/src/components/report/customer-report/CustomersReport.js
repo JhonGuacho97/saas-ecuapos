@@ -7,6 +7,7 @@ import { currencySymbolHandling, placeholderText } from "../../../shared/sharedM
 import ReactDataTable from "../../../shared/table/ReactDataTable";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import { fetchCustomersReport, customerPdfAction } from "../../../store/action/customerReportAction";
 import "./customer-report.scss";
 
@@ -130,16 +131,9 @@ const CustomersReport = ({
             <TopProgressBar />
             <TabTitle title={placeholderText("customer.report.title")} />
             <main className="customer-report">
-                <header className="customer-report__header">
-                    <div>
-                        <span className="customer-report__eyebrow">RELACIÓN COMERCIAL</span>
-                        <h1>Informe de clientes</h1>
-                        <p>Consulta ventas, cobros y saldos pendientes por cliente desde un solo lugar.</p>
-                    </div>
-                    <button type="button" className="customer-report__export" onClick={exportVisibleCsv} disabled={!rows.length || isLoading}>
-                        <i className="bi bi-download" /> Exportar vista
-                    </button>
-                </header>
+                <ReportHeader current="/app/report/customers">
+                    <ExportMenu title="Lo que se ve en la lista" items={[{ label: "CSV", icon: "bi-filetype-csv", onClick: exportVisibleCsv, disabled: !rows.length || isLoading }]} />
+                </ReportHeader>
 
                 <section className="customer-report__kpis" aria-label="Resumen de la página actual">
                     <article><span className="customer-report-kpi__icon is-blue"><i className="bi bi-people" /></span><div><small>Clientes</small><strong>{totalRecord || 0}</strong><p>{rows.length} visibles en esta página</p></div></article>

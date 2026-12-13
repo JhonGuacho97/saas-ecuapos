@@ -23,6 +23,7 @@ import { fetchAllSuppliers } from "../../../store/action/supplierAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { downloadExcel } from "../../../store/action/downloadReportAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import "../report-workspace.scss";
 
 const PurchaseReport = (props) => {
@@ -245,22 +246,12 @@ const PurchaseReport = (props) => {
             <TopProgressBar />
             <TabTitle title={placeholderText("purchase.reports.title")} />
             <main className="report-workspace report-workspace--purchase">
-                <header className="report-workspace__header">
-                    <div>
-                        <span className="report-workspace__eyebrow">CONTROL DE ABASTECIMIENTO</span>
-                        <h1>Informe de compras</h1>
-                        <p>Revisa tus compras, proveedores y estados de recepción en una vista ordenada.</p>
-                    </div>
-                    <button
-                        type="button"
-                        className="report-workspace__action"
-                        onClick={onExcelClick}
-                        disabled={isWarehouseValue || isLoading}
-                    >
-                        <i className="bi bi-file-earmark-spreadsheet" />
-                        {isWarehouseValue ? "Preparando..." : "Exportar Excel"}
-                    </button>
-                </header>
+                <ReportHeader current="/app/report/report-purchase">
+                    <ExportMenu
+                        label={isWarehouseValue ? "Preparando…" : "Exportar"}
+                        items={[{ label: "Excel", icon: EXCEL_ICON, onClick: onExcelClick, disabled: isWarehouseValue || isLoading }]}
+                    />
+                </ReportHeader>
 
                 <section className="report-workspace__kpis" aria-label="Resumen de compras de la página actual">
                     <article>

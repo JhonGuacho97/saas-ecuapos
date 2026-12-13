@@ -8,7 +8,6 @@ import {
 } from "../../../shared/sharedMethod";
 import { fetchPurchases } from "../../../store/action/purchaseAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
-import { downloadExcel } from "../../../store/action/downloadReportAction";
 
 // Compras del almacén elegido (la API ya filtra por almacén, fecha y búsqueda).
 const STATUS_BADGES = {
@@ -26,21 +25,14 @@ const PurchasesTab = (props) => {
         frontSetting,
         fetchFrontSetting,
         warehouseValue,
-        downloadExcel,
+        dateRange,
         allConfigData,
     } = props;
     const currencySymbol = frontSetting?.value?.currency_symbol;
-    const [isExcelRequested, setIsExcelRequested] = useState(false);
 
     useEffect(() => {
         fetchFrontSetting();
     }, []);
-
-    useEffect(() => {
-        if (!isExcelRequested) return;
-        const query = warehouseValue?.value ? `?warehouse_id=${warehouseValue.value}` : "";
-        downloadExcel(`purchases-report-excel${query}`, "purchase_excel_url", () => setIsExcelRequested(false));
-    }, [isExcelRequested]);
 
     const itemsValue =
         currencySymbol &&
@@ -63,9 +55,7 @@ const PurchasesTab = (props) => {
             sortField: "reference_code",
             sortable: false,
             cell: (row) => (
-                <span className="badge bg-light-danger">
-                    <span>{row.reference_code}</span>
-                </span>
+                <span className="report-hub__ref">{row.reference_code}</span>
             ),
         },
         {
@@ -82,6 +72,7 @@ const PurchasesTab = (props) => {
         },
         {
             name: getFormattedMessage("warehouse.title"),
+            omit: Boolean(warehouseValue?.value),
             selector: (row) => row.warehouse_name,
             sortField: "warehouse_name",
             sortable: false,
@@ -118,11 +109,9 @@ const PurchasesTab = (props) => {
                 items={itemsValue}
                 onChange={onChange}
                 warehouseValue={warehouseValue}
+                dateRange={dateRange}
                 isLoading={isLoading}
                 totalRows={totalRecord}
-                isEXCEL
-                onExcelClick={() => setIsExcelRequested(true)}
-                isShowDateRangeField
             />
         </div>
     );
@@ -136,5 +125,4 @@ const mapStateToProps = (state) => {
 export default connect(mapStateToProps, {
     fetchFrontSetting,
     fetchPurchases,
-    downloadExcel,
 })(PurchasesTab);

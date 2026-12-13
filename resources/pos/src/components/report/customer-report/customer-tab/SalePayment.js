@@ -52,9 +52,6 @@ const SalePayment = (props) => {
     };
 
     //onClick pdf function
-    const onReportPdfClick = (id) => {
-        customerSalePaymentReportPDF(id);
-    };
 
     const itemsValue =
         currencySymbol &&
@@ -79,9 +76,7 @@ const SalePayment = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
@@ -157,9 +152,7 @@ const SalePayment = (props) => {
             onChange={onChange}
             totalRows={totalRecord}
             isLoading={isLoading}
-            isReportPdf
             customerId={customerId}
-            onReportPdfClick={() => onReportPdfClick(customerId)}
         />
     );
 };

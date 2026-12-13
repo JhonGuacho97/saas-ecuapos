@@ -580,9 +580,16 @@ class ReportAPIController extends AppBaseController
 
     public function getSupplierInfo($supplierId)
     {
-        $this->authorizeStoreOwnership(Supplier::findOrFail($supplierId));
+        $supplier = Supplier::findOrFail($supplierId);
+        $this->authorizeStoreOwnership($supplier);
 
-        $data = [];
+        $data = [
+            'supplier' => [
+                'name' => $supplier->name,
+                'phone' => $supplier->phone,
+                'email' => $supplier->email,
+            ],
+        ];
         $purchases = $this->scopeQueryToCurrentStore($this->purchaseRepository->whereSupplierId($supplierId));
         $purchaseReturns = $this->scopeQueryToCurrentStore($this->purchaseReturnRepository->whereSupplierId($supplierId));
 

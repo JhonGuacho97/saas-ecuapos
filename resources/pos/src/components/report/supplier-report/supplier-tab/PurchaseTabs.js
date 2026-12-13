@@ -73,6 +73,8 @@ const PurchaseTab = (props) => {
         },
         {
             name: getFormattedMessage("supplier.table.name.column.title"),
+            // Siempre es el mismo proveedor de la página.
+            omit: true,
             selector: (row) => row.supplier_name,
             sortField: "supplier_name",
             sortable: false,
@@ -136,23 +138,6 @@ const PurchaseTab = (props) => {
         fetchSupplierPurchaseReport(id, filter, true);
     };
 
-    const onExcelClick = () => {
-        apiConfig
-            .get(
-                apiBaseURL.SUPPLIER_PURCHASE_REPORT_EXCEL + "?supplier_id=" + id
-            )
-            .then(async (response) => {
-                await downloadAuthenticatedFile(response.data.data.purchase_excel_url, { filename: "compras-proveedor.xlsx" });
-            })
-            .catch(({ response }) => {
-                dispatch(
-                    addToast({
-                        text: response.data.message,
-                        type: toastType.ERROR,
-                    })
-                );
-            });
-    };
 
     return (
         <ReactDataTable
@@ -162,8 +147,6 @@ const PurchaseTab = (props) => {
             warehouseValue={warehouseValue}
             isLoading={isLoading}
             totalRows={totalRecord}
-            isEXCEL
-            onExcelClick={onExcelClick}
         />
     );
 };

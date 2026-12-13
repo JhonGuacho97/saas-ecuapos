@@ -3,22 +3,54 @@ import { connect } from "react-redux";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import {
-    getFormattedMessage,
+    currencySymbolHandling,
     placeholderText,
 } from "../../../shared/sharedMethod";
 import ReactSelect from "../../../shared/select/reactSelect";
+import DateRangePicker from "../../../shared/datepicker/DateRangePicker";
+import ReportHeader, { ExportMenu } from "../../../shared/components/report/ReportHeader";
+import SalesTotalsBar from "../../../shared/components/report/SalesTotalsBar";
 import { fetchAllWarehouses } from "../../../store/action/warehouseAction";
+import { fetchWarehouseReport } from "../../../store/action/warehouseReportAction";
+import { downloadExcel, downloadPdf } from "../../../store/action/downloadReportAction";
 import SaleReturnTab from "./SaleReturnTab";
 import SalesTab from "./SalesTab";
 import PurchaseReturnTab from "./PurchaseReturnTab";
 import ExpensesTab from "./ExpensesTab";
 import PurchasesTab from "./PurchasesTab";
-import { fetchWarehouseReport } from "../../../store/action/warehouseReportAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
 import "../report-workspace.scss";
-import "../report-segments.scss";
+import "../report-hub.scss";
 
 const ALL_WAREHOUSES = "Todos los almacenes";
+
+// Cada tarjeta es también la pestaña de su tabla. `noun` acompaña a la
+// cantidad ("730 ventas"); `exports` son las descargas de esa tabla.
+const SECTIONS = [
+    {
+        key: "sales", label: "Ventas", short: "Ventas", noun: ["venta", "ventas"], prefix: "sale",
+        exports: [
+            { label: "Excel", icon: "bi-file-earmark-spreadsheet", kind: "excel", endpoint: "sales-report-excel", responseKey: "sale_excel_url" },
+            { label: "PDF", icon: "bi-file-earmark-pdf", kind: "pdf", endpoint: "sales-report-pdf", responseKey: "sale_report_pdf_url" },
+        ],
+    },
+    {
+        key: "purchases", label: "Compras", short: "Compras", noun: ["compra", "compras"], prefix: "purchase",
+        exports: [{ label: "Excel", icon: "bi-file-earmark-spreadsheet", kind: "excel", endpoint: "purchases-report-excel", responseKey: "purchase_excel_url" }],
+    },
+    {
+        key: "sales-return", label: "Devoluciones de venta", short: "Dev. venta", noun: ["registro", "registros"], prefix: "sale_return",
+        exports: [{ label: "Excel", icon: "bi-file-earmark-spreadsheet", kind: "excel", endpoint: "sales-return-report-excel", responseKey: "sale_return_excel_url" }],
+    },
+    {
+        key: "purchase-return", label: "Devoluciones de compra", short: "Dev. compra", noun: ["registro", "registros"], prefix: "purchase_return",
+        exports: [{ label: "Excel", icon: "bi-file-earmark-spreadsheet", kind: "excel", endpoint: "purchases-return-report-excel", responseKey: "purchase_return_excel_url" }],
+    },
+    {
+        key: "expenses", label: "Gastos", short: "Gastos", noun: ["gasto", "gastos"], prefix: "expense",
+        exports: [{ label: "Excel", icon: "bi-file-earmark-spreadsheet", kind: "excel", endpoint: "expense-report-excel", responseKey: "expense_excel_url" }],
+    },
+];
 
 const WarehouseReport = (props) => {
     const {
@@ -27,128 +59,110 @@ const WarehouseReport = (props) => {
         fetchWarehouseReport,
         warehouseReportData,
         allConfigData,
+        frontSetting,
+        downloadExcel,
+        downloadPdf,
     } = props;
-    const [warehouseValue, setWarehouseValue] = useState({
-        label: ALL_WAREHOUSES,
-        value: null,
-    });
+    const [warehouseValue, setWarehouseValue] = useState({ label: ALL_WAREHOUSES, value: null });
+    // null = todas las fechas. Lo comparten las tarjetas, la tabla y las descargas.
+    const [dateRange, setDateRange] = useState(null);
     const [key, setKey] = useState("sales");
+    const currencySymbol = frontSetting?.value?.currency_symbol;
 
     useEffect(() => {
         fetchAllWarehouses();
     }, []);
 
     useEffect(() => {
-        fetchWarehouseReport(warehouseValue.value);
-    }, [warehouseValue]);
+        fetchWarehouseReport(warehouseValue.value, dateRange);
+    }, [warehouseValue, dateRange]);
 
-    const onWarehouseChange = (obj) => {
-        setWarehouseValue(obj);
+
+    const warehouseOptions = [{ attributes: { name: ALL_WAREHOUSES }, id: null }].concat(warehouses || []);
+    const activeSection = SECTIONS.find((section) => section.key === key) || SECTIONS[0];
+    const money = (value) => currencySymbolHandling(allConfigData, currencySymbol, value || 0);
+    const countLabel = (section) => {
+        const count = Number(warehouseReportData?.[`${section.prefix}_count`] || 0);
+        return `${count.toLocaleString()} ${count === 1 ? section.noun[0] : section.noun[1]}`;
     };
 
-    const array = warehouses;
-    const newFirstElement = {
-        attributes: { name: ALL_WAREHOUSES },
-        id: null,
+    const onDateSelector = (date) => {
+        const params = date?.params;
+        setDateRange(params?.start_date && params?.end_date ? { start_date: params.start_date, end_date: params.end_date } : null);
     };
-    const newArray = [newFirstElement].concat(array);
-    const selectedWarehouseName = warehouseValue?.label || ALL_WAREHOUSES;
-    const count = (value) => Number(value || 0).toLocaleString();
-    // Pestañas propias (no las de react-bootstrap: un estilo global de
-    // .nav-tabs les pisaba el diseño). Cada una con ícono y contador.
-    const sections = [
-        { key: "sales", label: "Ventas", icon: "bi-cart-check", count: warehouseReportData?.sale_count },
-        { key: "purchases", label: "Compras", icon: "bi-bag-check", count: warehouseReportData?.purchase_count },
-        { key: "sales-return", label: "Devoluciones de venta", icon: "bi-arrow-return-left", count: warehouseReportData?.sale_return_count },
-        { key: "purchase-return", label: "Devoluciones de compra", icon: "bi-arrow-return-right", count: warehouseReportData?.purchase_return_count },
-        { key: "expenses", label: "Gastos", icon: "bi-receipt" },
-    ];
-    const summaryCards = [
-        { key: "sales", label: "Ventas", value: warehouseReportData?.sale_count, helper: "Operaciones comerciales", icon: "bi-cart-check", tone: "is-blue" },
-        { key: "purchases", label: "Compras", value: warehouseReportData?.purchase_count, helper: "Entradas registradas", icon: "bi-bag-check", tone: "is-purple" },
-        { key: "sales-return", label: "Devoluciones de venta", value: warehouseReportData?.sale_return_count, helper: "Retornos de clientes", icon: "bi-arrow-return-left", tone: "is-amber" },
-        { key: "purchase-return", label: "Devoluciones de compra", value: warehouseReportData?.purchase_return_count, helper: "Retornos a proveedores", icon: "bi-arrow-return-right", tone: "is-green" },
-    ];
+
+    const onExport = (item) => {
+        const params = new URLSearchParams();
+        if (warehouseValue?.value) params.set("warehouse_id", warehouseValue.value);
+        if (dateRange) {
+            params.set("start_date", dateRange.start_date);
+            params.set("end_date", dateRange.end_date);
+        }
+        const query = params.toString();
+        const url = `${item.endpoint}${query ? `?${query}` : ""}`;
+        if (item.kind === "pdf") {
+            downloadPdf(url, item.responseKey);
+        } else {
+            downloadExcel(url, item.responseKey);
+        }
+    };
+
+    const tabProps = { allConfigData, warehouseValue, dateRange };
 
     return (
         <MasterLayout>
             <TopProgressBar />
             <TabTitle title={placeholderText("warehouse.reports.title")} />
-            <main className="report-workspace report-workspace--warehouse">
-                <header className="report-workspace__header">
-                    <div>
-                        <span className="report-workspace__eyebrow">VISIÓN OPERATIVA</span>
-                        <h1>Informe de almacén</h1>
-                        <p>Compara la actividad de ventas, compras, devoluciones y gastos por ubicación.</p>
+            <main className="report-hub">
+                <ReportHeader current="/app/report/report-warehouse">
+                    <div className="report-hub__filter report-hub__filter--warehouse" title="Almacén">
+                        <i className="bi bi-shop report-hub__filter-icon" aria-hidden="true" />
+                        <ReactSelect
+                            data={warehouseOptions}
+                            onChange={setWarehouseValue}
+                            defaultValue={{ label: ALL_WAREHOUSES, value: null }}
+                            errors=""
+                            isRequired
+                            placeholder={placeholderText("purchase.select.warehouse.placeholder.label")}
+                        />
                     </div>
-                    <div className="report-workspace__warehouse-filter">
-                        <span>Almacén analizado</span>
-                        {newArray && (
-                            <ReactSelect
-                                data={newArray}
-                                onChange={onWarehouseChange}
-                                defaultValue={newArray[0] ? { label: newArray[0].attributes.name, value: newArray[0].id } : ""}
-                                errors={""}
-                                placeholder={placeholderText("purchase.select.warehouse.placeholder.label")}
-                            />
-                        )}
+                    <div className="report-hub__filter report-hub__filter--date">
+                        <DateRangePicker onDateSelector={onDateSelector} />
                     </div>
-                </header>
+                    <ExportMenu
+                        title={activeSection.label}
+                        items={activeSection.exports.map((item) => ({ label: item.label, icon: item.icon, onClick: () => onExport(item) }))}
+                    />
+                </ReportHeader>
 
-                <section className="report-workspace__kpis" aria-label="Resumen operativo del almacén">
-                    {summaryCards.map((card) => (
-                        <article
-                            key={card.label}
-                            role="button"
-                            tabIndex={0}
-                            className={key === card.key ? "is-current" : ""}
-                            title={`Ver ${card.label.toLowerCase()}`}
-                            onClick={() => setKey(card.key)}
-                            onKeyDown={(event) => {
-                                if (event.key === "Enter" || event.key === " ") {
-                                    event.preventDefault();
-                                    setKey(card.key);
-                                }
-                            }}
+                <section className="report-hub__kpis" role="tablist" aria-label="Tipo de movimiento">
+                    {SECTIONS.map((section) => (
+                        <button
+                            key={section.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={key === section.key}
+                            className={`report-hub__kpi ${key === section.key ? "is-active" : ""}`}
+                            title={`Ver ${section.label.toLowerCase()}`}
+                            onClick={() => setKey(section.key)}
                         >
-                            <span className={`report-workspace-kpi__icon ${card.tone}`}><i className={`bi ${card.icon}`} /></span>
-                            <div><small>{card.label}</small><strong>{Number(card.value || 0).toLocaleString()}</strong><p>{card.helper}</p></div>
-                        </article>
+                            <small>{section.short}</small>
+                            <strong>{money(warehouseReportData?.[`${section.prefix}_total`])}</strong>
+                            <span>{countLabel(section)}</span>
+                        </button>
                     ))}
                 </section>
-                <section className="report-workspace__panel report-workspace__panel--tabs">
-                    <div className="report-workspace__panel-heading">
-                        <div>
-                            <span>DETALLE OPERATIVO</span>
-                            <h2>Movimientos del almacén</h2>
-                            <p><i className="bi bi-shop" /> {selectedWarehouseName}</p>
-                        </div>
+
+                <section className="report-workspace__panel report-hub__panel" role="tabpanel" aria-label={activeSection.label}>
+                    <div className="report-hub__panel-head">
+                        <h2>{activeSection.label}</h2>
+                        {key === "sales" && <SalesTotalsBar variant="inline" />}
                     </div>
-                    <div className="report-segments" role="tablist" aria-label="Tipo de movimiento">
-                        {sections.map((section) => (
-                            <button
-                                key={section.key}
-                                type="button"
-                                role="tab"
-                                aria-selected={key === section.key}
-                                className={`report-segments__item ${key === section.key ? "is-active" : ""}`}
-                                onClick={() => setKey(section.key)}
-                            >
-                                <i className={`bi ${section.icon}`} aria-hidden="true" />
-                                <span>{section.label}</span>
-                                {section.count !== undefined && (
-                                    <em className="report-segments__count">{count(section.count)}</em>
-                                )}
-                            </button>
-                        ))}
-                    </div>
-                    <div className="report-segments__content" role="tabpanel">
-                        {key === "sales" && <SalesTab totalsVariant="tiles" allConfigData={allConfigData} warehouseValue={warehouseValue} />}
-                        {key === "purchases" && <PurchasesTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
-                        {key === "sales-return" && <SaleReturnTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
-                        {key === "purchase-return" && <PurchaseReturnTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
-                        {key === "expenses" && <ExpensesTab allConfigData={allConfigData} warehouseValue={warehouseValue} />}
-                    </div>
+                    {key === "sales" && <SalesTab {...tabProps} />}
+                    {key === "purchases" && <PurchasesTab {...tabProps} />}
+                    {key === "sales-return" && <SaleReturnTab {...tabProps} />}
+                    {key === "purchase-return" && <PurchaseReturnTab {...tabProps} />}
+                    {key === "expenses" && <ExpensesTab {...tabProps} />}
                 </section>
             </main>
         </MasterLayout>
@@ -156,11 +170,13 @@ const WarehouseReport = (props) => {
 };
 
 const mapStateToProps = (state) => {
-    const { warehouses, warehouseReportData, allConfigData } = state;
-    return { warehouses, warehouseReportData, allConfigData };
+    const { warehouses, warehouseReportData, allConfigData, frontSetting } = state;
+    return { warehouses, warehouseReportData, allConfigData, frontSetting };
 };
 
 export default connect(mapStateToProps, {
     fetchAllWarehouses,
     fetchWarehouseReport,
+    downloadExcel,
+    downloadPdf,
 })(WarehouseReport);

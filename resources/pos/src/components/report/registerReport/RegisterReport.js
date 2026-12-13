@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from "react-redux";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import apiConfig from "../../../config/apiConfig";
 import { fetchUsers } from "../../../store/action/userAction";
 import { addToast } from "../../../store/action/toastAction";
@@ -101,10 +102,9 @@ const RegisterReport = () => {
         <TopProgressBar />
         <TabTitle title="Informe de cajas" />
         <main className="register-report-v2">
-            <header className="register-report-heading">
-                <div><span>CONTROL Y AUDITORÍA</span><h1>Informe de cajas</h1><p>Analiza cierres, diferencias y movimientos históricos de cada turno.</p></div>
-                <button className="btn register-report-export" onClick={exportCsv} disabled={exporting || loading}><i className="bi bi-download" /> {exporting ? "Preparando…" : "Exportar CSV"}</button>
-            </header>
+            <ReportHeader current="/app/report/register">
+                <ExportMenu label={exporting ? "Preparando…" : "Exportar"} items={[{ label: "CSV", icon: "bi-filetype-csv", onClick: exportCsv, disabled: exporting || loading }]} />
+            </ReportHeader>
 
             <section className="register-report-metrics">
                 <article><span>Turnos cerrados</span><strong>{summary.sessions}</strong><small>{summary.balanced_rate}% sin diferencias</small></article>

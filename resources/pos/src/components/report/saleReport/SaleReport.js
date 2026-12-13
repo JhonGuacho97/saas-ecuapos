@@ -15,6 +15,9 @@ import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
 import SalesTotalsBar from "../../../shared/components/report/SalesTotalsBar";
 import { fetchUsers } from "../../../store/action/userAction";
 import ReactSelect from "../../../shared/select/reactSelect";
+import DateRangePicker from "../../../shared/datepicker/DateRangePicker";
+import ReportHeader, { EXCEL_ICON, ExportMenu, PDF_ICON } from "../../../shared/components/report/ReportHeader";
+import "../report-workspace.scss";
 
 const SaleReport = (props) => {
     const {
@@ -24,14 +27,14 @@ const SaleReport = (props) => {
         fetchSales,
         sales,
         frontSetting,
-        dates,
         downloadExcel,
         downloadPdf,
         allConfigData,
         users,
         fetchUsers,
     } = props;
-    const [isWarehouseValue, setIsWarehouseValue] = useState(false);
+    // null = todas las fechas; lo usan la tabla y las descargas.
+    const [dateRange, setDateRange] = useState(null);
     const [activeFilter, setActiveFilter] = useState({});
     const [userValue, setUserValue] = useState(null);
     const [usersOptions, setUsersOptions] = useState([]);
@@ -60,17 +63,6 @@ const SaleReport = (props) => {
         }
     }, [users]);
 
-    useEffect(() => {
-        if (isWarehouseValue === true) {
-            const params = new URLSearchParams();
-            params.set("start_date", dates.start_date ?? null);
-            params.set("end_date", dates.end_date ?? null);
-            if (userValue?.value) {
-                params.set("user_id", userValue.value);
-            }
-            downloadExcel(`total-sale-report-excel?${params.toString()}`, 'total_sale_excel_url', () => setIsWarehouseValue(false));
-        }
-    }, [isWarehouseValue]);
 
     const itemsValue =
         currencySymbol &&
@@ -96,9 +88,7 @@ const SaleReport = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
@@ -217,54 +207,75 @@ const SaleReport = (props) => {
         fetchSales({ ...activeFilter, user_id: obj?.value }, true);
     };
 
-    const onExcelClick = () => {
-        setIsWarehouseValue(true);
-    };
-
-    const onReportPdfClick = () => {
+    const downloadParams = () => {
         const params = new URLSearchParams();
-        if (dates?.start_date) {
-            params.set("start_date", dates.start_date);
-        }
-        if (dates?.end_date) {
-            params.set("end_date", dates.end_date);
+        if (dateRange) {
+            params.set("start_date", dateRange.start_date);
+            params.set("end_date", dateRange.end_date);
         }
         if (userValue?.value) {
             params.set("user_id", userValue.value);
         }
-        downloadPdf(`sales-report-pdf?${params.toString()}`, "sale_report_pdf_url");
+        return params.toString();
+    };
+
+    const onExcelClick = () => {
+        downloadExcel(`total-sale-report-excel?${downloadParams()}`, "total_sale_excel_url");
+    };
+
+    const onDateSelector = (date) => {
+        const params = date?.params;
+        setDateRange(params?.start_date && params?.end_date ? { start_date: params.start_date, end_date: params.end_date } : null);
+    };
+
+    const onReportPdfClick = () => {
+        downloadPdf(`sales-report-pdf?${downloadParams()}`, "sale_report_pdf_url");
     };
 
     return (
         <MasterLayout>
             <TopProgressBar />
             <TabTitle title={placeholderText("sale.reports.title")} />
-            <div className="mx-auto d-flex justify-content-center align-items-center col-12 col-md-4 mb-3" style={{ maxWidth: 280 }}>
-                <ReactSelect
-                    title="Usuario"
-                    placeholder="Todos los usuarios"
-                    data={usersOptions}
-                    value={userValue}
-                    onChange={onUserChange}
-                    isRequired
-                />
-            </div>
-            <SalesTotalsBar />
-            <ReactDataTable
-                columns={columns}
-                items={itemsValue}
-                onChange={onChange}
-                isLoading={isLoading}
-                totalRows={totalRecord}
-                isShowDateRangeField
-                isEXCEL
-                isShowFilterField
-                isStatus
-                isPaymentStatus
-                onExcelClick={onExcelClick}
-                isReportPdf
-                onReportPdfClick={onReportPdfClick}
-            />
+            <main className="report-hub">
+                <ReportHeader current="/app/report/report-sale">
+                    <div className="report-hub__filter report-hub__filter--warehouse" title="Usuario">
+                        <i className="bi bi-person report-hub__filter-icon" aria-hidden="true" />
+                        <ReactSelect
+                            placeholder="Todos los usuarios"
+                            data={usersOptions}
+                            value={userValue}
+                            onChange={onUserChange}
+                            isRequired
+                        />
+                    </div>
+                    <div className="report-hub__filter report-hub__filter--date">
+                        <DateRangePicker onDateSelector={onDateSelector} />
+                    </div>
+                    <ExportMenu
+                        items={[
+                            { label: "Excel", icon: EXCEL_ICON, onClick: onExcelClick },
+                            { label: "PDF", icon: PDF_ICON, onClick: onReportPdfClick },
+                        ]}
+                    />
+                </ReportHeader>
+                <section className="report-workspace__panel report-hub__panel">
+                    <div className="report-hub__panel-head">
+                        <h2>Ventas</h2>
+                        <SalesTotalsBar variant="inline" />
+                    </div>
+                    <ReactDataTable
+                        columns={columns}
+                        items={itemsValue}
+                        onChange={onChange}
+                        isLoading={isLoading}
+                        totalRows={totalRecord}
+                        dateRange={dateRange}
+                        isShowFilterField
+                        isStatus
+                        isPaymentStatus
+                    />
+                </section>
+            </main>
         </MasterLayout>
     );
 };
@@ -274,7 +285,6 @@ const mapStateToProps = (state) => {
         frontSetting,
         isLoading,
         totalRecord,
-        dates,
         allConfigData,
         users,
     } = state;
@@ -283,7 +293,6 @@ const mapStateToProps = (state) => {
         frontSetting,
         isLoading,
         totalRecord,
-        dates,
         allConfigData,
         users,
     };

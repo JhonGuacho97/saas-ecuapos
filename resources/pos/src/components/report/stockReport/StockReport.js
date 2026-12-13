@@ -4,6 +4,7 @@ import dayjs from "dayjs";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import { currencySymbolHandling, placeholderText } from "../../../shared/sharedMethod";
 import { apiBaseURL } from "../../../constants";
 import apiConfig from "../../../config/apiConfig";
@@ -109,13 +110,10 @@ const StockReport = ({ warehouses = [], productCategories = [], frontSetting, al
 
     return <MasterLayout><TopProgressBar /><TabTitle title={placeholderText("stock.reports.title")} />
         <main className="inventory-report">
-            <header className="inventory-report__header">
-                <div><span className="inventory-report__eyebrow">CONTROL DE INVENTARIO</span><h1>Existencias</h1><p>{view === "stock" ? "Consulta el valor, disponibilidad y estado real de cada producto por bodega." : "Cuánto pedir de cada producto según lo que vendiste, para no quedarte sin stock."}</p></div>
-                <div className="inventory-report__header-actions">
-                    <button type="button" className="inventory-button inventory-button--light" onClick={() => window.location.href = "#/app/kardex"}><i className="bi bi-clock-history" /> Kardex</button>
-                    {view === "stock" && <button type="button" className="inventory-button inventory-button--primary" onClick={exportReport} disabled={!warehouseId || loading}><i className="bi bi-file-earmark-excel" /> Exportar</button>}
-                </div>
-            </header>
+            <ReportHeader current="/app/report/report-stock">
+                <button type="button" className="report-hub__button" onClick={() => window.location.href = "#/app/kardex"}><i className="bi bi-clock-history" aria-hidden="true" /> Kardex</button>
+                {view === "stock" && <ExportMenu items={[{ label: "Excel", icon: EXCEL_ICON, onClick: exportReport, disabled: !warehouseId || loading }]} />}
+            </ReportHeader>
 
             <nav className="stock-views" role="tablist">
                 <button type="button" role="tab" aria-selected={view === "stock"} className={view === "stock" ? "is-active" : ""} onClick={() => switchView("stock")}><i className="bi bi-box-seam" /> Existencias</button>

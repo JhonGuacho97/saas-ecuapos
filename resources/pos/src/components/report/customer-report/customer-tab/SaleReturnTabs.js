@@ -47,9 +47,6 @@ const SaleReturnTabs = (props) => {
     };
 
     //onClick pdf function
-    const onReportPdfClick = (id) => {
-        customerSaleReturnReportPDF(id);
-    };
 
     const itemsValue =
         currencySymbol &&
@@ -80,14 +77,14 @@ const SaleReturnTabs = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
         {
             name: getFormattedMessage("customer.title"),
+            // Siempre es el mismo cliente de la página.
+            omit: true,
             selector: (row) => row.customer_name,
             sortField: "customer_name",
             sortable: false,
@@ -200,9 +197,7 @@ const SaleReturnTabs = (props) => {
             onChange={onChange}
             totalRows={totalRecord}
             customerId={customerId}
-            isReportPdf
             isLoading={isLoading}
-            onReportPdfClick={() => onReportPdfClick(customerId)}
         />
     );
 };

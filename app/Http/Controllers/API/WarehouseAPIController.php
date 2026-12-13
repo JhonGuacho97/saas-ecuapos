@@ -9,6 +9,7 @@ use App\Http\Resources\WarehouseCollection;
 use App\Http\Resources\WarehouseResource;
 use App\Models\ManageStock;
 use App\Models\CatalogSetting;
+use App\Models\Expense;
 use App\Models\POSRegister;
 use App\Models\Purchase;
 use App\Models\PurchaseReturn;
@@ -160,24 +161,48 @@ class WarehouseAPIController extends AppBaseController
 
     public function warehouseReport(Request $request)
     {
-        // Endpoint separado del resto de ReportAPIController -- se le
-        // había pasado por alto el scoping por tienda: mostraba
-        // conteos globales de TODAS las tiendas en las 4 tarjetas de
-        // resumen ("todo el almacén"), aunque el warehouse_id puntual
-        // sí ayuda a acotar dentro de una tienda, no valida que ese
-        // almacén pertenezca a la tienda activa por sí solo.
+        // Resumen de las tarjetas del informe: cantidad y monto de cada
+        // tipo de movimiento, con el mismo almacén y rango de fechas que
+        // usan las tablas de abajo. Acotado a la tienda activa y, para un
+        // vendedor, a su bodega.
+        $request->validate([
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $warehouseId = $request->get('warehouse_id');
+        $warehouseId = ($warehouseId && $warehouseId !== 'null') ? (int) $warehouseId : null;
+        if ($restricted = $this->restrictedWarehouseId()) {
+            $warehouseId = $restricted;
+        }
+        $start = $request->get('start_date');
+        $end = $request->get('end_date');
+
+        $scoped = function (string $model) use ($warehouseId, $start, $end) {
+            $query = $this->scopeQueryToCurrentStore($model::query());
+            if ($warehouseId) {
+                $query->where('warehouse_id', $warehouseId);
+            }
+            if ($start && $end) {
+                $query->whereBetween('date', [$start, $end]);
+            }
+
+            return $query;
+        };
+
         $report = [];
-        if ($request->get('warehouse_id') && ! empty($request->get('warehouse_id')) && $request->get('warehouse_id') != 'null') {
-            $warehouseId = $request->get('warehouse_id');
-            $report['sale_count'] = $this->scopeQueryToCurrentStore(Sale::whereWarehouseId($warehouseId))->count();
-            $report['purchase_count'] = $this->scopeQueryToCurrentStore(Purchase::whereWarehouseId($warehouseId))->count();
-            $report['sale_return_count'] = $this->scopeQueryToCurrentStore(SaleReturn::whereWarehouseId($warehouseId))->count();
-            $report['purchase_return_count'] = $this->scopeQueryToCurrentStore(PurchaseReturn::whereWarehouseId($warehouseId))->count();
-        } else {
-            $report['sale_count'] = $this->scopeQueryToCurrentStore(Sale::query())->count();
-            $report['purchase_count'] = $this->scopeQueryToCurrentStore(Purchase::query())->count();
-            $report['sale_return_count'] = $this->scopeQueryToCurrentStore(SaleReturn::query())->count();
-            $report['purchase_return_count'] = $this->scopeQueryToCurrentStore(PurchaseReturn::query())->count();
+        foreach ([
+            'sale' => [Sale::class, 'grand_total'],
+            'purchase' => [Purchase::class, 'grand_total'],
+            'sale_return' => [SaleReturn::class, 'grand_total'],
+            'purchase_return' => [PurchaseReturn::class, 'grand_total'],
+            'expense' => [Expense::class, 'amount'],
+        ] as $key => [$model, $column]) {
+            $totals = $scoped($model)
+                ->selectRaw("COUNT(*) as total_count, COALESCE(SUM({$column}), 0) as total_amount")
+                ->first();
+            $report["{$key}_count"] = (int) ($totals->total_count ?? 0);
+            $report["{$key}_total"] = round((float) ($totals->total_amount ?? 0), 2);
         }
 
         return $this->sendResponse($report, '');

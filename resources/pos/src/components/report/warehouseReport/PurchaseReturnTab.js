@@ -17,7 +17,6 @@ import {
 import { fetchPurchasesReturn } from "../../../store/action/purchaseReturnAction";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { fetchAllSuppliers } from "../../../store/action/supplierAction";
-import { downloadExcel } from "../../../store/action/downloadReportAction";
 
 const PurchaseReturnTab = (props) => {
     const {
@@ -30,24 +29,17 @@ const PurchaseReturnTab = (props) => {
         fetchFrontSetting,
         fetchAllSuppliers,
         warehouseValue,
-        downloadExcel,
+        dateRange,
         allConfigData,
     } = props;
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
         frontSetting.value.currency_symbol;
-    const [isWarehouseValue, setIsWarehouseValue] = useState(false);
 
     useEffect(() => {
         fetchFrontSetting();
     }, []);
-
-    useEffect(() => {
-        if (isWarehouseValue === true) {
-            downloadExcel(`purchases-return-report-excel?warehouse_id=${warehouseValue.value}`, 'purchase_return_excel_url', () => setIsWarehouseValue(false));
-        }
-    }, [isWarehouseValue]);
 
     const columns = [
         {
@@ -56,9 +48,7 @@ const PurchaseReturnTab = (props) => {
             sortable: true,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.reference_code}</span>
                 );
             },
         },
@@ -70,6 +60,7 @@ const PurchaseReturnTab = (props) => {
         },
         {
             name: getFormattedMessage("warehouse.title"),
+            omit: Boolean(warehouseValue?.value),
             selector: (row) => row.warehouse,
             sortField: "warehouse",
             sortable: false,
@@ -142,10 +133,6 @@ const PurchaseReturnTab = (props) => {
         fetchPurchasesReturn(filter, true);
     };
 
-    const onExcelClick = () => {
-        setIsWarehouseValue(true);
-    };
-
     const itemsValue =
         currencySymbol &&
         purchaseReturn.length >= 0 &&
@@ -175,13 +162,12 @@ const PurchaseReturnTab = (props) => {
     return (
         <ReactDataTable
             columns={columns}
-            isEXCEL
             items={itemsValue}
             totalRows={totalRecord}
             onChange={onChange}
             isLoading={isLoading}
             warehouseValue={warehouseValue}
-            onExcelClick={onExcelClick}
+            dateRange={dateRange}
             isStatus
             isShowFilterField
         />
@@ -198,5 +184,4 @@ export default connect(mapStateToProps, {
     fetchFrontSetting,
     fetchPurchasesReturn,
     fetchAllSuppliers,
-    downloadExcel,
 })(PurchaseReturnTab);

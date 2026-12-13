@@ -1,23 +1,39 @@
 import React, { useEffect, useState } from "react";
-import { Tab, Tabs } from "react-bootstrap";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import { currencySymbolHandling, placeholderText } from "../../../shared/sharedMethod";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import { ExportMenu, PDF_ICON } from "../../../shared/components/report/ReportHeader";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import { fetchCustomerReportWidget } from "../../../store/action/customerReportWidgetAction";
+import {
+    customerQutationReportPDF,
+    customerSalePaymentReportPDF,
+    customerSaleReportPDF,
+    customerSaleReturnReportPDF,
+} from "../../../store/action/customerReportAction";
 import SalesTab from "./customer-tab/SalesTab";
 import QuotationsTeb from "./customer-tab/QuotationsTeb";
 import SaleReturnTabs from "./customer-tab/SaleReturnTabs";
 import SalePayment from "./customer-tab/SalePayment";
+import "../report-workspace.scss";
+import "../report-segments.scss";
 import "./customer-report.scss";
 
+// Pestañas propias (no las de react-bootstrap: un estilo global de
+// .nav-tabs les pisa el diseño). Cada una con su PDF.
+const SECTIONS = [
+    { key: "sale", label: "Ventas", icon: "bi-cart-check", Component: SalesTab, pdf: customerSaleReportPDF },
+    { key: "payments", label: "Pagos", icon: "bi-wallet2", Component: SalePayment, pdf: customerSalePaymentReportPDF },
+    { key: "quotations", label: "Cotizaciones", icon: "bi-file-earmark-text", Component: QuotationsTeb, pdf: customerQutationReportPDF },
+    { key: "returns", label: "Devoluciones", icon: "bi-arrow-return-left", Component: SaleReturnTabs, pdf: customerSaleReturnReportPDF },
+];
+
 const CustomerReportDetails = () => {
-    const [activeTab, setActiveTab] = useState("sale");
+    const [activeKey, setActiveKey] = useState("sale");
     const { id } = useParams();
-    const navigate = useNavigate();
     const dispatch = useDispatch();
     const { frontSetting, customerReportWidgetData = {}, allConfigData } = useSelector((state) => state);
     const customer = customerReportWidgetData.customer || {};
@@ -25,9 +41,12 @@ const CustomerReportDetails = () => {
     const totalAmount = Number(customerReportWidgetData.totalAmount || 0);
     const totalPaid = Number(customerReportWidgetData.totalPaid || 0);
     const totalDue = Math.max(0, Number(customerReportWidgetData.totalSalesDue || 0));
+    const totalSales = Number(customerReportWidgetData.totalSale || 0);
     const collectionRate = totalAmount > 0 ? Math.min(100, (totalPaid / totalAmount) * 100) : 0;
     const money = (value) => currencySymbolHandling(allConfigData, currency, Number(value || 0));
     const initials = (customer.name || `Cliente ${id}`).split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase();
+    const active = SECTIONS.find((section) => section.key === activeKey) || SECTIONS[0];
+    const ActiveTab = active.Component;
 
     useEffect(() => {
         if (id) dispatch(fetchCustomerReportWidget(id));
@@ -35,65 +54,71 @@ const CustomerReportDetails = () => {
     }, [id]);
 
     const kpis = [
-        { label: "Ventas registradas", value: Number(customerReportWidgetData.totalSale || 0), help: "Transacciones históricas", icon: "bi-receipt", tone: "is-blue", isMoney: false },
-        { label: "Total facturado", value: totalAmount, help: "Valor comercial acumulado", icon: "bi-graph-up-arrow", tone: "is-purple", isMoney: true },
-        { label: "Total cobrado", value: totalPaid, help: `${collectionRate.toFixed(1)}% recuperado`, icon: "bi-check2-circle", tone: "is-green", isMoney: true },
-        { label: "Saldo pendiente", value: totalDue, help: totalDue > 0 ? "Requiere seguimiento" : "Cliente al día", icon: "bi-clock-history", tone: "is-amber", isMoney: true },
+        { label: "Ventas", value: totalSales.toLocaleString(), help: totalSales === 1 ? "1 venta registrada" : `${totalSales.toLocaleString()} ventas registradas` },
+        { label: "Facturado", value: money(totalAmount), help: "Total de sus compras" },
+        { label: "Cobrado", value: money(totalPaid), help: `${collectionRate.toFixed(0)}% de lo facturado`, tone: "is-good" },
+        { label: "Saldo pendiente", value: money(totalDue), help: totalDue > 0 ? "Por cobrar" : "Al día", tone: totalDue > 0 ? "is-due" : "is-good" },
     ];
 
     return (
         <MasterLayout>
             <TopProgressBar />
             <TabTitle title={placeholderText("customer.report.details.title")} />
-            <main className="customer-report customer-report-detail">
-                <button type="button" className="customer-report-detail__back" onClick={() => navigate("/app/report/customers")}>
-                    <i className="bi bi-arrow-left" /> Volver al informe de clientes
-                </button>
-
-                <header className="customer-report__header">
-                    <div className="customer-report-detail__identity">
-                        <span className="customer-report-detail__avatar">{initials}</span>
-                        <div>
-                            <span className="customer-report__eyebrow">HISTORIAL DEL CLIENTE</span>
-                            <h1>{customer.name || "Detalle comercial"}</h1>
-                            <p>
-                                <span><i className="bi bi-person-vcard" /> {customer.identification || `Cliente #${id}`}</span>
-                                {customer.phone && <span><i className="bi bi-telephone" /> {customer.phone}</span>}
-                                {customer.email && <span><i className="bi bi-envelope" /> {customer.email}</span>}
-                            </p>
+            <main className="report-hub customer-detail-hub">
+                <header className="report-hub__header customer-detail-hub__header">
+                    <div className="customer-detail-hub__identity">
+                        <Link to="/app/report/customers" className="customer-detail-hub__back">
+                            <i className="bi bi-arrow-left" aria-hidden="true" /> Clientes
+                        </Link>
+                        <div className="customer-detail-hub__name">
+                            <span className="customer-detail-hub__avatar" aria-hidden="true">{initials}</span>
+                            <div>
+                                <h1>{customer.name || "Cliente"}</h1>
+                                <p>
+                                    <span><i className="bi bi-person-vcard" aria-hidden="true" /> {customer.identification || `Cliente #${id}`}</span>
+                                    {customer.phone && <span><i className="bi bi-telephone" aria-hidden="true" /> {customer.phone}</span>}
+                                    {customer.email && <span><i className="bi bi-envelope" aria-hidden="true" /> {customer.email}</span>}
+                                </p>
+                            </div>
                         </div>
                     </div>
-                    <span className="customer-report-detail__status"><i className="bi bi-circle-fill" /> Historial actualizado</span>
+                    <div className="report-hub__filters">
+                        <ExportMenu
+                            title={active.label}
+                            items={[{ label: "PDF", icon: PDF_ICON, onClick: () => dispatch(active.pdf(id)) }]}
+                        />
+                    </div>
                 </header>
 
-                <section className="customer-report__kpis">
+                <section className="report-hub__kpis customer-detail-hub__kpis" aria-label="Resumen del cliente">
                     {kpis.map((item) => (
-                        <article key={item.label} className={item.label === "Saldo pendiente" && totalDue > 0 ? "has-balance" : ""}>
-                            <span className={`customer-report-kpi__icon ${item.tone}`}><i className={`bi ${item.icon}`} /></span>
-                            <div><small>{item.label}</small><strong>{item.isMoney ? money(item.value) : item.value}</strong><p>{item.help}</p></div>
-                        </article>
+                        <div key={item.label} className={`report-hub__kpi is-static ${item.tone || ""}`}>
+                            <small>{item.label}</small>
+                            <strong>{item.value}</strong>
+                            <span>{item.help}</span>
+                        </div>
                     ))}
-                    <div className="customer-report-detail__progress">
-                        <div><i style={{ width: `${collectionRate}%` }} /></div>
-                        <span>{collectionRate.toFixed(1)}% del total ha sido cobrado</span>
-                    </div>
                 </section>
 
-                <section className="customer-report-detail__tabs">
-                    <Tabs activeKey={activeTab} onSelect={(key) => setActiveTab(key || "sale")}>
-                        <Tab eventKey="sale" title={<><i className="bi bi-cart-check" /> Ventas</>}>
-                            {activeTab === "sale" && <SalesTab allConfigData={allConfigData} customerId={id} />}
-                        </Tab>
-                        <Tab eventKey="Sale-payment" title={<><i className="bi bi-wallet2" /> Pagos</>}>
-                            {activeTab === "Sale-payment" && <SalePayment allConfigData={allConfigData} customerId={id} />}
-                        </Tab>
-                        <Tab eventKey="Quotations" title={<><i className="bi bi-file-earmark-text" /> Cotizaciones</>}>
-                            {activeTab === "Quotations" && <QuotationsTeb allConfigData={allConfigData} customerId={id} />}
-                        </Tab>
-                        <Tab eventKey="Sale-return" title={<><i className="bi bi-arrow-return-left" /> Devoluciones</>}>
-                            {activeTab === "Sale-return" && <SaleReturnTabs allConfigData={allConfigData} customerId={id} />}
-                        </Tab>
-                    </Tabs>
+                <section className="report-workspace__panel report-hub__panel">
+                    <div className="report-segments" role="tablist" aria-label="Historial del cliente">
+                        {SECTIONS.map((section) => (
+                            <button
+                                key={section.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeKey === section.key}
+                                className={`report-segments__item ${activeKey === section.key ? "is-active" : ""}`}
+                                onClick={() => setActiveKey(section.key)}
+                            >
+                                <i className={`bi ${section.icon}`} aria-hidden="true" />
+                                <span>{section.label}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="report-segments__content" role="tabpanel">
+                        <ActiveTab key={active.key} allConfigData={allConfigData} customerId={id} />
+                    </div>
                 </section>
             </main>
         </MasterLayout>

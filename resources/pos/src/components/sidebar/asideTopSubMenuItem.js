@@ -10,6 +10,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useSelector } from "react-redux";
 import { Permissions } from "../../constants";
+import { isReportRoute } from "../../shared/components/report/ReportSwitcher";
 
 const AsideTopSubMenuItem = (props) => {
     const { asideConfig, isMenuCollapse } = props;
@@ -190,6 +191,9 @@ const AsideTopSubMenuItem = (props) => {
                             </Link>
                         </div>
                     ) : (
+                        // Los informes con selector propio en el título no
+                        // repiten aquí la fila de pestañas.
+                        !isReportRoute(location.pathname) &&
                         asideConfig &&
                         asideConfig.map((mainItems, index) => {
                             // Grupos de un solo tab (ej. "Dashboard", que

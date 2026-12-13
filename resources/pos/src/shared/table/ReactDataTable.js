@@ -62,7 +62,10 @@ const ReactDataTable = (props) => {
         importBtnTitle,
         isLoginStatus,
         loginStatusOptions,
-        searchPlaceholder
+        searchPlaceholder,
+        // Rango de fechas que maneja la página (ej. el encabezado del
+        // informe). Si viene, reemplaza al selector de fecha de la tabla.
+        dateRange,
     } = props;
     const [perPage, setPerPages] = useState(defaultLimit);
     const [pageSize, setPageSize] = useState(Filters.OBJ.pageSize);
@@ -111,7 +114,9 @@ const ReactDataTable = (props) => {
         adminName,
         totalRows,
         selectDate,
-        loginStatus
+        loginStatus,
+        dateRange?.start_date,
+        dateRange?.end_date,
     ]);
     const onStatusChange = (obj) => {
         dispatch({ type: "RESET_OPTION", payload: false });
@@ -319,6 +324,7 @@ const ReactDataTable = (props) => {
     }, []);
 
     const onChangeDidMount = () => {
+        const activeDate = dateRange !== undefined ? dateRange : selectDate;
         const filters = {
             order_By: order_By,
             page: currentPage,
@@ -334,8 +340,8 @@ const ReactDataTable = (props) => {
                     : "" || searchText !== ""
                         ? searchText.toLowerCase()
                         : "",
-            start_date: selectDate ? selectDate.start_date : null,
-            end_date: selectDate ? selectDate.end_date : null,
+            start_date: activeDate ? activeDate.start_date : null,
+            end_date: activeDate ? activeDate.end_date : null,
             payment_status: paymentStatus ? paymentStatus.value : null,
             payment_type: paymentType ? paymentType.value : null,
             status: status ? status.value : null,

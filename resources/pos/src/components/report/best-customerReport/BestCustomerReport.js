@@ -7,6 +7,8 @@ import {
     placeholderText,
 } from "../../../shared/sharedMethod";
 import ReactDataTable from "../../../shared/table/ReactDataTable";
+import ReportHeader, { ExportMenu, PDF_ICON } from "../../../shared/components/report/ReportHeader";
+import "../report-workspace.scss";
 import { connect } from "react-redux";
 import { fetchFrontSetting } from "../../../store/action/frontSettingAction";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
@@ -64,9 +66,7 @@ const BestCustomerReport = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.name}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.name}</span>
                 );
             },
         },
@@ -105,19 +105,25 @@ const BestCustomerReport = (props) => {
         <MasterLayout>
             <TopProgressBar />
             <TabTitle title={placeholderText("best-customer.report.title")} />
-            <div className="pt-md-7">
-                <ReactDataTable
-                    subHeader={true}
-                    isShowSearch={true}
-                    items={itemsValue}
-                    columns={columns}
-                    onChange={onChange}
-                    isLoading={isLoading}
-                    totalRows={totalRecord}
-                    isReportPdf
-                    onReportPdfClick={onReportPdfClick}
-                />
-            </div>
+            <main className="report-hub">
+                <ReportHeader current="/app/report/best-customers">
+                    <ExportMenu items={[{ label: "PDF", icon: PDF_ICON, onClick: onReportPdfClick }]} />
+                </ReportHeader>
+                <section className="report-workspace__panel report-hub__panel">
+                    <div className="report-hub__panel-head">
+                        <h2>Clientes que más compran</h2>
+                    </div>
+                    <ReactDataTable
+                        subHeader={false}
+                        isShowSearch={true}
+                        items={itemsValue}
+                        columns={columns}
+                        onChange={onChange}
+                        isLoading={isLoading}
+                        totalRows={totalRecord}
+                    />
+                </section>
+            </main>
         </MasterLayout>
     );
 };

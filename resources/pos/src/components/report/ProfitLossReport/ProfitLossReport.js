@@ -6,6 +6,7 @@ import MasterLayout from "../../MasterLayout";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import DateRangePicker from "../../../shared/datepicker/DateRangePicker";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
 import { currencySymbolHandling, placeholderText } from "../../../shared/sharedMethod";
 import { Filters, dateFormat } from "../../../constants";
 import { fetchProfitAndLossReports } from "../../../store/action/profitAndLossReportAction";
@@ -66,9 +67,9 @@ const ProfitLossReport = ({ fetchFrontSetting, fetchProfitAndLossReports, fetchA
 
     return <MasterLayout><TopProgressBar /><TabTitle title={placeholderText("profit-loss.reports.title")} />
         <div className="pl-report">
-            <header className="pl-report__header"><div><span className="pl-report__eyebrow">RENTABILIDAD</span><h1>Pérdidas y ganancias</h1><p>Entiende qué vendes, cuánto cuesta y qué utilidad conserva el negocio.</p></div>
-                <div className="pl-report__actions"><div className="pl-report__warehouse"><span>Sucursal</span><select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Todas las sucursales</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div><DateRangePicker onDateSelector={onDateSelector} isProfitReport selectDate={period} /><button className="pl-report__export" type="button" onClick={downloadXlsx} disabled={isLoading}><i className="bi bi-file-earmark-excel" /> Exportar Excel</button></div>
-            </header>
+            <ReportHeader current="/app/report/profit-loss">
+                <div className="pl-report__actions"><div className="pl-report__warehouse"><span>Sucursal</span><select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}><option value="">Todas las sucursales</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.attributes?.name || warehouse.name}</option>)}</select></div><DateRangePicker onDateSelector={onDateSelector} isProfitReport selectDate={period} /><ExportMenu items={[{ label: "Excel", icon: EXCEL_ICON, onClick: downloadXlsx, disabled: isLoading }]} /></div>
+            </ReportHeader>
             {quality.status && quality.status !== "exact" && <div className="pl-report__quality"><span className="pl-report__quality-icon"><i className="bi bi-info-circle" /></span><div><strong>Costos históricos estimados</strong><span>{quality.estimated_lines} de {quality.total_lines} líneas antiguas usan el costo reconstruido durante la actualización. Las ventas nuevas conservarán su costo exacto.</span></div></div>}
             <section className="pl-report__kpis">{kpis.map((item) => { const delta = comparison[item.key]; const improved = item.inverse ? Number(delta?.percent || 0) <= 0 : Number(delta?.percent || 0) >= 0; return <article className={`pl-kpi pl-kpi--${item.tone}`} key={item.key}><div className="pl-kpi__top"><span>{item.label}</span><span className="pl-kpi__dot" /></div><strong>{money(item.value)}</strong><div className="pl-kpi__foot"><span>{item.help}</span>{delta && <span className={improved ? "is-positive" : "is-negative"}>{Number(delta.percent) >= 0 ? "↑" : "↓"} {Math.abs(Number(delta.percent)).toFixed(1)}%</span>}</div></article>; })}</section>
             <section className="pl-report__grid pl-report__grid--wide">

@@ -11,6 +11,9 @@ import ReactDataTable from "../../../shared/table/ReactDataTable";
 import TabTitle from "../../../shared/tab-title/TabTitle";
 import MasterLayout from "../../MasterLayout";
 import { downloadExcel } from "../../../store/action/downloadReportAction";
+import DateRangePicker from "../../../shared/datepicker/DateRangePicker";
+import ReportHeader, { EXCEL_ICON, ExportMenu } from "../../../shared/components/report/ReportHeader";
+import "../report-workspace.scss";
 import TopProgressBar from "../../../shared/components/loaders/TopProgressBar";
 
 const TopSellingProductsReport = (props) => {
@@ -22,14 +25,13 @@ const TopSellingProductsReport = (props) => {
         fetchFrontSetting,
         topSellingReport,
         downloadExcel,
-        dates,
         allConfigData,
     } = props;
     const currencySymbol =
         frontSetting &&
         frontSetting.value &&
         frontSetting.value.currency_symbol;
-    const [isWarehouseValue, setIsWarehouseValue] = useState(false);
+    const [dateRange, setDateRange] = useState(null);
 
     useEffect(() => {
         fetchFrontSetting();
@@ -48,11 +50,6 @@ const TopSellingProductsReport = (props) => {
             currency: currencySymbol,
         }));
 
-    useEffect(() => {
-        if (isWarehouseValue === true) {
-            downloadExcel(`top-selling-product-report-excel?start_date=${dates.start_date ?? null}&end_date=${dates.end_date ?? null}`, 'top_selling_product_excel_url', () => setIsWarehouseValue(false));
-        }
-    }, [isWarehouseValue]);
 
     const columns = [
         {
@@ -61,9 +58,7 @@ const TopSellingProductsReport = (props) => {
             sortable: false,
             cell: (row) => {
                 return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.code}</span>
-                    </span>
+                    <span className="report-hub__ref">{row.code}</span>
                 );
             },
         },
@@ -116,7 +111,13 @@ const TopSellingProductsReport = (props) => {
     };
 
     const onExcelClick = () => {
-        setIsWarehouseValue(true);
+        const query = dateRange ? `?start_date=${dateRange.start_date}&end_date=${dateRange.end_date}` : "";
+        downloadExcel(`top-selling-product-report-excel${query}`, "top_selling_product_excel_url");
+    };
+
+    const onDateSelector = (date) => {
+        const params = date?.params;
+        setDateRange(params?.start_date && params?.end_date ? { start_date: params.start_date, end_date: params.end_date } : null);
     };
 
     return (
@@ -125,17 +126,29 @@ const TopSellingProductsReport = (props) => {
             <TabTitle
                 title={placeholderText("top-selling-product.reports.title")}
             />
-            <ReactDataTable
-                columns={columns}
-                items={itemsValue}
-                isShowDateRangeField
-                onChange={onChange}
-                isShowSearch
-                isLoading={isLoading}
-                totalRows={totalRecord}
-                isEXCEL
-                onExcelClick={onExcelClick}
-            />
+            <main className="report-hub">
+                <ReportHeader current="/app/report/report-top-selling-products">
+                    <div className="report-hub__filter report-hub__filter--date">
+                        <DateRangePicker onDateSelector={onDateSelector} />
+                    </div>
+                    <ExportMenu items={[{ label: "Excel", icon: EXCEL_ICON, onClick: onExcelClick }]} />
+                </ReportHeader>
+                <section className="report-workspace__panel report-hub__panel">
+                    <div className="report-hub__panel-head">
+                        <h2>Los 10 productos más vendidos</h2>
+                    </div>
+                    <ReactDataTable
+                        columns={columns}
+                        items={itemsValue}
+                        onChange={onChange}
+                        subHeader={false}
+                        isShowSearch
+                        isLoading={isLoading}
+                        totalRows={totalRecord}
+                        dateRange={dateRange}
+                    />
+                </section>
+            </main>
         </MasterLayout>
     );
 };
@@ -145,7 +158,6 @@ const mapStateToProps = (state) => {
         isLoading,
         totalRecord,
         frontSetting,
-        dates,
         topSellingReport,
         allConfigData,
     } = state;
@@ -153,7 +165,6 @@ const mapStateToProps = (state) => {
         isLoading,
         totalRecord,
         frontSetting,
-        dates,
         topSellingReport,
         allConfigData,
     };

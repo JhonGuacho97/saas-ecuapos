@@ -52,7 +52,27 @@ const SalesTotalsBar = ({ variant } = {}) => {
         },
     ];
 
-    // variant="tiles": tarjetitas grises (Informe de almacén).
+    // variant="inline": una línea de texto sobre la tabla (Informe de
+    // almacén): Pagado · Efectivo · Transferencia.
+    if (variant === "inline") {
+        const money = (value) => currencySymbolHandling(allConfigData, currencySymbol, value);
+        const inlineStats = stats.filter((stat) => ["paid_amount", "cash_amount", "transfer_amount"].includes(stat.key));
+        return (
+            <p className="sales-totals-inline">
+                {inlineStats.map((stat, index) => (
+                    <React.Fragment key={stat.key}>
+                        {index > 0 && <span className="sales-totals-inline__dot" aria-hidden="true">·</span>}
+                        <span>
+                            {stat.label}{" "}
+                            <strong className={stat.key === "paid_amount" ? "is-paid" : undefined}>{money(stat.value)}</strong>
+                        </span>
+                    </React.Fragment>
+                ))}
+            </p>
+        );
+    }
+
+    // variant="tiles": tarjetitas grises.
     if (variant === "tiles") {
         return (
             <div className="sales-totals-tiles">

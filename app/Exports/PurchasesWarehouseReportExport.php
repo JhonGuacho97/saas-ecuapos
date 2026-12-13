@@ -4,10 +4,13 @@ namespace App\Exports;
 
 use App\Models\Purchase;
 use App\Models\Warehouse;
+use App\Exports\Concerns\FiltersByRequestDate;
 use Maatwebsite\Excel\Concerns\FromView;
 
 class PurchasesWarehouseReportExport implements FromView
 {
+    use FiltersByRequestDate;
+
     public function view(): \Illuminate\Contracts\View\View
     {
         $storeId = currentStoreId();
@@ -23,6 +26,7 @@ class PurchasesWarehouseReportExport implements FromView
         if ($storeId) {
             $purchasesQuery->whereIn('warehouse_id', Warehouse::where('store_id', $storeId)->active()->pluck('id'));
         }
+        $this->applyRequestDateRange($purchasesQuery);
         $purchases = $purchasesQuery->get();
 
         return view('excel.purchase-report-excel', ['purchases' => $purchases]);
