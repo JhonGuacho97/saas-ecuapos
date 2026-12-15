@@ -30,7 +30,7 @@ const Thumb = ({ src }) => {
 /**
  * Buscador de productos con lista propia (sin búsqueda aproximada suelta).
  *
- * items: [{ id, code, name, variationLabel?, stock?, price?, image? }]
+ * items: [{ id, code, name, variationLabel?, stock?, price?, image?, isService? }]
  * showImages: muestra la foto de cada producto (solo en el POS).
  * onSelect(item): se eligió un producto de la lista (clic o Enter).
  * onSearch(query): se llama mientras se escribe (con una pequeña pausa);
@@ -191,7 +191,9 @@ const ProductSearchBox = ({
                                                 )}
                                             </span>
                                         </div>
-                                        {hasStock && (
+                                        {item.isService ? (
+                                            <span className="psearch__stock is-service">Servicio</span>
+                                        ) : hasStock && (
                                             <span className={`psearch__stock ${Number(stock) > 0 ? '' : 'is-empty'}`}>
                                                 {Number(stock) > 0 ? `Stock ${Number(stock)}` : 'Sin stock'}
                                             </span>

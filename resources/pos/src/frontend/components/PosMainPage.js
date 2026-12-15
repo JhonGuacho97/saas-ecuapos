@@ -932,6 +932,23 @@ const PosMainPage = (props) => {
         setIsOpenCartItemUpdateModel(true);
     };
 
+    // Servicio con "precio al cobrar": al agregarlo se abre la ventana del
+    // precio una sola vez por línea (cancelar deja el precio de referencia).
+    const promptedOpenPriceRef = useRef(new Set());
+    useEffect(() => {
+        if (updateProducts.length === 0) {
+            promptedOpenPriceRef.current.clear();
+            return;
+        }
+        const pending = updateProducts.find((item) =>
+            item.open_price && !item.open_price_confirmed && !promptedOpenPriceRef.current.has(item.id)
+        );
+        if (pending) {
+            promptedOpenPriceRef.current.add(pending.id);
+            onClickUpdateItemInCart(pending);
+        }
+    }, [updateProducts]);
+
     const onProductUpdateInCart = (updatedProduct) => {
         setUpdateProducts((products) => products.map((item) =>
             item.id === updatedProduct.id ? {...updatedProduct} : item

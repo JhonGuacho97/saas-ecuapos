@@ -41,6 +41,7 @@ const ProductSearchbar = (props) => {
             stock: item.attributes.stock.quantity,
             price: item.attributes.product_price,
             image: item.attributes.images?.imageUrls?.[0] || null,
+            isService: Boolean(item.attributes.is_service),
         })), [posAllProducts]);
 
     // Se llama al confirmar el modal de presentaciones (código de barras o

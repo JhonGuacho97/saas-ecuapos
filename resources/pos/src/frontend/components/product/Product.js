@@ -260,6 +260,8 @@ const Product = (props) => {
             sale_id: 1,
             tax_value: variation.attributes.order_tax,
             hold_item_id: "",
+            is_service: Boolean(variation.attributes.is_service),
+            open_price: Boolean(variation.attributes.is_service && variation.attributes.open_price),
         };
 
         const updatedLines = [...updateProducts, newLine];
@@ -423,7 +425,11 @@ const Product = (props) => {
                         </span>
 
                         {/* 📊 STOCK */}
-                        {(() => {
+                        {product.attributes.is_service ? (
+                            <div className="stock-badge stock-badge-service mt-1">
+                                <i className="bi bi-tools me-1" aria-hidden="true" />Servicio
+                            </div>
+                        ) : (() => {
                             const stockQty = product.attributes.stock?.quantity ?? 0;
                             const stockAlert = Number(product.attributes.stock_alert) || 0;
                             const isLowStock = stockAlert > 0 && stockQty <= stockAlert;

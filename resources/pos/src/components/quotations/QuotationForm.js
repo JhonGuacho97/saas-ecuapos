@@ -109,7 +109,7 @@ const QuotationForm = ( props ) => {
     }, [] );
 
     useEffect( () => {
-        saleValue.warehouse_id.value && fetchProductsByWarehouse( saleValue?.warehouse_id?.value )
+        saleValue.warehouse_id.value && fetchProductsByWarehouse( saleValue?.warehouse_id?.value, true )
     }, [ saleValue.warehouse_id.value ] )
 
     const handleValidation = () => {

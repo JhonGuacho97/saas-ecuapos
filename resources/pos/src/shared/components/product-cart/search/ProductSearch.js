@@ -52,6 +52,7 @@ const ProductSearch = (props) => {
             code: item.attributes.code,
             variationLabel: item.attributes.variation_product?.variation_type_name || null,
             stock: item.attributes.stock?.quantity ?? null,
+            isService: Boolean(item.attributes.is_service),
             price: presentationMode === 'purchase' ? item.attributes.product_cost : item.attributes.product_price,
         }));
     }, [products, isAllProducts, values.warehouse_id, presentationMode]);

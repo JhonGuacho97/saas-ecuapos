@@ -24,7 +24,9 @@ export const prepareCartArray = products => {
             id: product.id,
             sale_id: 1,
             tax_value: product.attributes.order_tax,
-            hold_item_id: ''
+            hold_item_id: '',
+            is_service: Boolean(product.attributes.is_service),
+            open_price: Boolean(product.attributes.is_service && product.attributes.open_price),
         })
     });
     return cartProductRowArray;

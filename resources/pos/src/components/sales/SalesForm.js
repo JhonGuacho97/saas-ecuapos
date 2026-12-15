@@ -161,7 +161,7 @@ const SalesForm = (props) => {
     }, []);
 
     useEffect(() => {
-        saleValue.warehouse_id.value && fetchProductsByWarehouse(saleValue?.warehouse_id?.value)
+        saleValue.warehouse_id.value && fetchProductsByWarehouse(saleValue?.warehouse_id?.value, true)
     }, [saleValue.warehouse_id.value])
 
     // Efectivo recibido y cambio. Solo aplica al cobrar en efectivo

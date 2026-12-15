@@ -126,6 +126,11 @@
             background: #fdecec;
             color: #c0362c;
         }
+
+        &.is-service {
+            background: #eaf1ff;
+            color: #2463eb;
+        }
     }
 
     &__note,

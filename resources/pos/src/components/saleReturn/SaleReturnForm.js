@@ -153,7 +153,7 @@ const SaleReturnForm = (props) => {
 
     useEffect(() => {
         saleReturnValue.warehouse_id.value &&
-            fetchProductsByWarehouse(saleReturnValue?.warehouse_id?.value);
+            fetchProductsByWarehouse(saleReturnValue?.warehouse_id?.value, true);
     }, [saleReturnValue.warehouse_id.value]);
 
     const handleValidation = () => {

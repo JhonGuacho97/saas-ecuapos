@@ -51,6 +51,8 @@ const EditProduct = (props) => {
         catalog_visible: subProduct?.catalog_visible,
         catalog_featured: subProduct?.catalog_featured,
         catalog_description: subProduct?.catalog_description,
+        is_service: Boolean(subProduct?.is_service),
+        open_price: Boolean(subProduct?.open_price),
         images: product?.attributes.images,
         status_id: {
             label: getFormattedMessage("status.filter.received.label"),

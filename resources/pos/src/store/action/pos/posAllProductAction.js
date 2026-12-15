@@ -145,7 +145,8 @@ export const posAllProduct = (warehouse) => async (dispatch) => {
     emitOfflineCatalogStatus({ status: "syncing", online: true, warehouseId: warehouse });
 
     try {
-        const response = await apiConfig.get(`products?page[size]=0&warehouse_id=${warehouse}`);
+        // with_services: los servicios no tienen stock por bodega, pero se venden.
+        const response = await apiConfig.get(`products?page[size]=0&warehouse_id=${warehouse}&with_services=1`);
         const products = response.data.data || [];
         request.publish(posProductActionType.POS_ALL_PRODUCTS, products);
         const snapshot = await saveCatalog(warehouse, products);
@@ -201,7 +202,7 @@ export const fetchBrandClickable = (brandId, categoryId, warehouse, options = {}
 
     try {
         const download = downloadCatalog(dispatch,
-            `products?filter[brand_id]=${queryFilters.brandId || ""}&filter[product_category_id]=${queryFilters.categoryId || ""}&page[size]=0&warehouse_id=${warehouse || ""}`
+            `products?filter[brand_id]=${queryFilters.brandId || ""}&filter[product_category_id]=${queryFilters.categoryId || ""}&page[size]=0&warehouse_id=${warehouse || ""}&with_services=1`
         );
         const response = await download.response;
         networkSettled = true;

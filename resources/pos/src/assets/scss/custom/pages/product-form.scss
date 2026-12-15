@@ -139,6 +139,78 @@
         min-height: 44px;
     }
 
+    // Producto o servicio: dos tarjetas grandes al inicio del formulario.
+    .product-kind-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+
+        button {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 14px;
+            border: 1px solid #dfe5ee;
+            border-radius: 12px;
+            background: #fff;
+            color: #5b6678;
+            text-align: left;
+            transition: .15s ease;
+
+            > i {
+                display: grid;
+                flex: 0 0 38px;
+                width: 38px;
+                height: 38px;
+                place-items: center;
+                border-radius: 10px;
+                background: #f1f4f9;
+                font-size: 17px;
+            }
+
+            span { display: flex; flex-direction: column; min-width: 0; }
+            strong { color: #172033; font-size: 14px; font-weight: 700; }
+            small { color: #7a8699; font-size: 12px; }
+
+            &:hover { border-color: #b9cdf7; }
+
+            &.is-active {
+                border-color: var(--sale-primary);
+                box-shadow: 0 0 0 3px rgba(36, 99, 235, .12);
+
+                > i { background: #eaf1ff; color: var(--sale-primary); }
+            }
+
+            &:focus-visible {
+                outline: 2px solid #9fbcfb;
+                outline-offset: 1px;
+            }
+        }
+    }
+
+    .product-open-price {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid #dfe5ee;
+        border-radius: 10px;
+        background: #fbfcfe;
+        cursor: pointer;
+
+        input { margin-top: 3px; }
+        span { display: flex; flex-direction: column; }
+        strong { color: #172033; font-size: 13px; font-weight: 650; }
+        small { color: #7a8699; font-size: 12px; }
+    }
+
+    .product-form-note + .product-open-price { margin-top: 10px; }
+
+    @media (max-width: 575.98px) {
+        .product-kind-toggle { grid-template-columns: 1fr; }
+    }
+
     .product-tax-control__options {
         display: inline-flex;
 
@@ -215,6 +287,9 @@
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 1px;
+
+        // Servicio: sin la casilla de ganancia, quedan tres.
+        &.is-service { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         margin: 0;
         overflow: hidden;
         border-radius: 12px;
@@ -649,6 +724,8 @@
 
         .product-tax-preview {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+
+            &.is-service { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
 
         .product-savebar {

@@ -147,10 +147,10 @@ const TaxControl = ({ orderTax, taxType, onOrderTaxChange, onTaxTypeChange, erro
 };
 
 // Muestra al momento cuánto es la base, el IVA, lo que paga el cliente y la ganancia.
-const TaxPreview = ({ price, cost, orderTax, taxType, currency }) => {
+const TaxPreview = ({ price, cost, orderTax, taxType, currency, hideProfit = false }) => {
     const priceValue = parseFloat(price);
     if (!(priceValue > 0)) {
-        return <p className="product-tax-preview is-empty">Escribe el precio para ver el IVA y la ganancia.</p>;
+        return <p className="product-tax-preview is-empty">{hideProfit ? "Escribe el precio para ver el IVA." : "Escribe el precio para ver el IVA y la ganancia."}</p>;
     }
     const rate = Math.max(parseFloat(orderTax) || 0, 0) / 100;
     const base = Number(taxType?.value) === 2 ? priceValue / (1 + rate) : priceValue;
@@ -159,14 +159,16 @@ const TaxPreview = ({ price, cost, orderTax, taxType, currency }) => {
     const profit = Number.isFinite(costValue) ? base - costValue : null;
 
     return (
-        <div className="product-tax-preview">
+        <div className={`product-tax-preview${hideProfit ? " is-service" : ""}`}>
             <div><small>Sin IVA</small><strong>{formatMoney(base, currency)}</strong></div>
             <div><small>IVA</small><strong>{formatMoney(tax, currency)}</strong></div>
             <div><small>Cliente paga</small><strong>{formatMoney(base + tax, currency)}</strong></div>
-            <div className={profit !== null && profit < 0 ? "is-loss" : "is-profit"}>
-                <small>Ganancia</small>
-                <strong>{profit === null ? "—" : formatMoney(profit, currency)}</strong>
-            </div>
+            {!hideProfit && (
+                <div className={profit !== null && profit < 0 ? "is-loss" : "is-profit"}>
+                    <small>Ganancia</small>
+                    <strong>{profit === null ? "—" : formatMoney(profit, currency)}</strong>
+                </div>
+            )}
         </div>
     );
 };
@@ -247,6 +249,10 @@ const ProductForm = (props) => {
     const [errors, setErrors] = useState({});
     const [catalogDetailsOpen, setCatalogDetailsOpen] = useState(false);
     const [moreOpen, setMoreOpen] = useState(false);
+    // Servicio (corte, reparación, tatuaje): sin inventario ni costo de
+    // compra. Se elige al crear y no cambia después.
+    const [isService, setIsService] = useState(Boolean(singleProduct?.[0]?.is_service));
+    const [openPrice, setOpenPrice] = useState(Boolean(singleProduct?.[0]?.open_price));
     const isSaving = useSelector((state) => state.isSaving);
 
     useEffect(() => {
@@ -660,6 +666,7 @@ const ProductForm = (props) => {
                         "product.input.variation-code.validate.label"
                     );
             } else if (
+                !isService &&
                 Object.keys(error).length <= 0 &&
                 (!variationType.product_cost ||
                     variationType.product_cost === "")
@@ -686,6 +693,7 @@ const ProductForm = (props) => {
                         "product.input.tax-type.validate.label"
                     );
             } else if (
+                !isService &&
                 Object.keys(error).length <= 0 &&
                 (!variationType.add_stock || variationType.add_stock === "")
             ) {
@@ -736,23 +744,23 @@ const ProductForm = (props) => {
             );
         } else if (productValue && productValue["code"] && productValue.barcode_symbol?.value == 2 && !codeRegex.test(productValue["code"])) {
             errorss["code"] = getFormattedMessage("barcode-symbol-uppercase-validation-message");
-        } else if (!productValue["product_unit"]) {
+        } else if (!isService && !productValue["product_unit"]) {
             errorss["product_unit"] = getFormattedMessage(
                 "product.input.product-unit.validate.label"
             );
-        } else if (!productValue["sale_unit"]) {
+        } else if (!isService && !productValue["sale_unit"]) {
             errorss["sale_unit"] = getFormattedMessage(
                 "product.input.sale-unit.validate.label"
             );
-        } else if (isClearDropdown === false) {
+        } else if (!isService && isClearDropdown === false) {
             errorss["sale_unit"] = getFormattedMessage(
                 "product.input.sale-unit.validate.label"
             );
-        } else if (!productValue["purchase_unit"]) {
+        } else if (!isService && !productValue["purchase_unit"]) {
             errorss["purchase_unit"] = getFormattedMessage(
                 "product.input.purchase-unit.validate.label"
             );
-        } else if (isDropdown === false) {
+        } else if (!isService && isDropdown === false) {
             errorss["purchase_unit"] = getFormattedMessage(
                 "product.input.purchase-unit.validate.label"
             );
@@ -792,12 +800,14 @@ const ProductForm = (props) => {
                 validateVariationTypesData()
             ) {
             } else if (
+                !isService &&
                 productValue.product_type.value === 1 &&
                 managePresentations &&
                 !presentations.find((p) => p.is_base_unit)?.cost
             ) {
                 errorss["product_cost"] = "Ingresa el costo en la presentación \"Unidad\" -- es la base para calcular el margen del resto de presentaciones.";
             } else if (
+                !isService &&
                 productValue.product_type.value === 1 &&
                 !managePresentations &&
                 (!singleProductTypeData.product_cost ||
@@ -829,11 +839,12 @@ const ProductForm = (props) => {
                     singleProductTypeData.order_tax > 100)
             ) {
                 errorss["order_tax"] = getFormattedMessage('product.input.order-tax.valid.validate.label');
-            } else if (!productValue["warehouse_id"]) {
+            } else if (!isService && !productValue["warehouse_id"]) {
                 errorss["warehouse_id"] = getFormattedMessage(
                     "purchase.select.warehouse.validate.label"
                 );
             } else if (
+                !isService &&
                 productValue.product_type.value === 1 &&
                 (!singleProductTypeData.add_stock ||
                     singleProductTypeData.add_stock === "")
@@ -841,11 +852,11 @@ const ProductForm = (props) => {
                 errorss["add_stock"] = getFormattedMessage(
                     "purchase.product.quantity.validate.label"
                 );
-            } else if (!productValue["supplier_id"]) {
+            } else if (!isService && !productValue["supplier_id"]) {
                 errorss["supplier_id"] = getFormattedMessage(
                     "purchase.select.supplier.validate.label"
                 );
-            } else if (!productValue["status_id"]) {
+            } else if (!isService && !productValue["status_id"]) {
                 errorss["status_id"] = getFormattedMessage(
                     "globally.status.validate.label"
                 );
@@ -940,24 +951,27 @@ const ProductForm = (props) => {
                 productValue.barcode_symbol.value
             );
         }
-        formData.append(
-            "product_unit",
-            productValue.product_unit && productValue.product_unit[0]
-                ? productValue.product_unit[0].value
-                : productValue.product_unit.value
-        );
-        formData.append(
-            "sale_unit",
-            productValue.sale_unit && productValue.sale_unit[0]
-                ? productValue.sale_unit[0].value
-                : productValue.sale_unit.value
-        );
-        formData.append(
-            "purchase_unit",
-            productValue.purchase_unit && productValue.purchase_unit[0]
-                ? productValue.purchase_unit[0].value
-                : productValue.purchase_unit.value
-        );
+        // Un servicio nuevo usa la unidad "Servicio" que pone el servidor.
+        if (!isService || singleProduct) {
+            formData.append(
+                "product_unit",
+                productValue.product_unit && productValue.product_unit[0]
+                    ? productValue.product_unit[0].value
+                    : productValue.product_unit.value
+            );
+            formData.append(
+                "sale_unit",
+                productValue.sale_unit && productValue.sale_unit[0]
+                    ? productValue.sale_unit[0].value
+                    : productValue.sale_unit.value
+            );
+            formData.append(
+                "purchase_unit",
+                productValue.purchase_unit && productValue.purchase_unit[0]
+                    ? productValue.purchase_unit[0].value
+                    : productValue.purchase_unit.value
+            );
+        }
         formData.append(
             "quantity_limit",
             productValue.sale_quantity_limit
@@ -969,21 +983,26 @@ const ProductForm = (props) => {
         formData.append("catalog_visible", productValue.catalog_visible ? "1" : "0");
         formData.append("catalog_featured", productValue.catalog_featured ? "1" : "0");
         formData.append("catalog_description", productValue.catalog_description || "");
+        formData.append("is_service", isService ? "1" : "0");
+        formData.append("open_price", isService && openPrice ? "1" : "0");
         if (productValue.isEdit === false) {
-            formData.append(
-                "purchase_supplier_id",
-                productValue.supplier_id.value
-            );
-            formData.append(
-                "purchase_warehouse_id",
-                productValue.warehouse_id.value
-            );
-            formData.append(
-                "purchase_date",
-                dayjs(productValue.date).format("YYYY-MM-DD")
-            );
+            // Un servicio no tiene existencia inicial ni compra.
+            if (!isService) {
+                formData.append(
+                    "purchase_supplier_id",
+                    productValue.supplier_id.value
+                );
+                formData.append(
+                    "purchase_warehouse_id",
+                    productValue.warehouse_id.value
+                );
+                formData.append(
+                    "purchase_date",
+                    dayjs(productValue.date).format("YYYY-MM-DD")
+                );
 
-            formData.append("purchase_status", productValue.status_id.value);
+                formData.append("purchase_status", productValue.status_id.value);
+            }
 
             if (productValue.product_type.value === 1) {
                 formData.append("code", productValue.code);
@@ -995,9 +1014,11 @@ const ProductForm = (props) => {
                     : null;
                 formData.append(
                     "product_cost",
-                    baseUnitPresentation
-                        ? baseUnitPresentation.cost || singleProductTypeData.product_cost
-                        : singleProductTypeData.product_cost
+                    isService
+                        ? 0
+                        : baseUnitPresentation
+                            ? baseUnitPresentation.cost || singleProductTypeData.product_cost
+                            : singleProductTypeData.product_cost
                 );
                 formData.append(
                     "product_price",
@@ -1023,16 +1044,18 @@ const ProductForm = (props) => {
                         ? singleProductTypeData.tax_type.value
                         : 1
                 );
-                formData.append(
-                    "purchase_quantity",
-                    singleProductTypeData.add_stock
-                );
+                if (!isService) {
+                    formData.append(
+                        "purchase_quantity",
+                        singleProductTypeData.add_stock
+                    );
+                }
 
                 formData.append(
                     "manage_presentations",
-                    managePresentations ? "1" : "0"
+                    managePresentations && !isService ? "1" : "0"
                 );
-                if (managePresentations) {
+                if (managePresentations && !isService) {
                     formData.append(
                         "presentations",
                         JSON.stringify(
@@ -1054,7 +1077,8 @@ const ProductForm = (props) => {
                     JSON.stringify(variationTypesData.map((variationType) => ({
                         ...variationType,
                         tax_type: variationType.tax_type.value,
-                        purchase_quantity: variationType.add_stock,
+                        product_cost: isService ? 0 : variationType.product_cost,
+                        purchase_quantity: isService ? undefined : variationType.add_stock,
                         code: variationType.code,
                     })))
                 );
@@ -1148,6 +1172,41 @@ const ProductForm = (props) => {
                                     <div><h2>Datos básicos</h2></div>
                                 </div>
                                 <div className="row product-fields">
+                                    {isCreate ? (
+                                        <div className="col-12">
+                                            <FieldLabel>¿Qué vas a registrar?</FieldLabel>
+                                            <div className="product-kind-toggle" role="group" aria-label="Producto o servicio">
+                                                <button
+                                                    type="button"
+                                                    className={!isService ? "is-active" : ""}
+                                                    aria-pressed={!isService}
+                                                    onClick={() => { setIsService(false); setErrors({}); }}
+                                                >
+                                                    <i className="bi bi-box-seam" aria-hidden="true" />
+                                                    <span><strong>Producto</strong><small>Tiene stock y se compra a un proveedor</small></span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className={isService ? "is-active" : ""}
+                                                    aria-pressed={isService}
+                                                    onClick={() => { setIsService(true); setManagePresentations(false); setErrors({}); }}
+                                                >
+                                                    <i className="bi bi-tools" aria-hidden="true" />
+                                                    <span><strong>Servicio</strong><small>Corte, reparación, sesión… nunca se agota</small></span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : isService && (
+                                        <div className="col-12">
+                                            <p className="product-form-note">
+                                                <i className="bi bi-tools" aria-hidden="true" /> Es un servicio: no maneja inventario ni costo de compra.
+                                            </p>
+                                            <label className="product-open-price">
+                                                <input type="checkbox" checked={openPrice} onChange={(event) => setOpenPrice(event.target.checked)} />
+                                                <span><strong>El precio se define al cobrar</strong><small>En el POS se pide el precio al agregarlo, sin permiso de cambio de precio.</small></span>
+                                            </label>
+                                        </div>
+                                    )}
                                     <div className="col-md-7">
                                         <FieldLabel htmlFor="product-name" required>Nombre</FieldLabel>
                                         <input
@@ -1155,7 +1214,7 @@ const ProductForm = (props) => {
                                             type="text"
                                             name="name"
                                             value={productValue.name}
-                                            placeholder="Ej. Camiseta deportiva azul"
+                                            placeholder={isService ? "Ej. Corte de cabello" : "Ej. Camiseta deportiva azul"}
                                             className="form-control"
                                             autoFocus={true}
                                             onChange={(e) => onChangeInput(e)}
@@ -1204,6 +1263,7 @@ const ProductForm = (props) => {
                                             value={productValue.brand_id}
                                         />
                                     </div>
+                                    {!isService && (
                                     <div className="col-md-6">
                                         <FieldLabel required>Unidad</FieldLabel>
                                         <InputGroup className="flex-nowrap dropdown-side-btn">
@@ -1227,6 +1287,7 @@ const ProductForm = (props) => {
                                             </Button>
                                         </InputGroup>
                                     </div>
+                                    )}
                                     {isCreate && (
                                         <div className="col-md-6">
                                             <FieldLabel>Tipo de producto</FieldLabel>
@@ -1301,6 +1362,8 @@ const ProductForm = (props) => {
                                                         value={productValue.barcode_symbol}
                                                     />
                                                 </div>
+                                                {!isService && (
+                                                <>
                                                 <div className="col-md-4">
                                                     <FieldLabel required>Unidad de venta</FieldLabel>
                                                     <ReactSelect
@@ -1325,6 +1388,8 @@ const ProductForm = (props) => {
                                                         onChange={handlePurchaseUnitChange}
                                                     />
                                                 </div>
+                                                </>
+                                                )}
                                                 <div className="col-md-4">
                                                     <FieldLabel htmlFor="product-limit">Límite por venta</FieldLabel>
                                                     <input
@@ -1365,8 +1430,9 @@ const ProductForm = (props) => {
                                         <div><h2>Precio e IVA</h2></div>
                                     </div>
                                     <div className="row product-fields">
-                                        {!managePresentations ? (
+                                        {!managePresentations || isService ? (
                                             <>
+                                                {!isService && (
                                                 <div className="col-md-6">
                                                     <FieldLabel htmlFor="product-cost" required>Costo</FieldLabel>
                                                     <InputGroup>
@@ -1385,8 +1451,9 @@ const ProductForm = (props) => {
                                                     </InputGroup>
                                                     <FieldError>{errors["product_cost"]}</FieldError>
                                                 </div>
+                                                )}
                                                 <div className="col-md-6">
-                                                    <FieldLabel htmlFor="product-price" required>Precio de venta</FieldLabel>
+                                                    <FieldLabel htmlFor="product-price" required>{isService && openPrice ? "Precio de referencia" : "Precio de venta"}</FieldLabel>
                                                     <InputGroup>
                                                         <input
                                                             id="product-price"
@@ -1403,6 +1470,14 @@ const ProductForm = (props) => {
                                                     </InputGroup>
                                                     <FieldError>{errors["product_price"]}</FieldError>
                                                 </div>
+                                                {isService && (
+                                                    <div className="col-md-6">
+                                                        <label className="product-open-price">
+                                                            <input type="checkbox" checked={openPrice} onChange={(event) => setOpenPrice(event.target.checked)} />
+                                                            <span><strong>El precio se define al cobrar</strong><small>Ej. «Tatuaje desde $40»: el cajero escribe el precio real.</small></span>
+                                                        </label>
+                                                    </div>
+                                                )}
                                             </>
                                         ) : (
                                             <div className="col-12">
@@ -1428,13 +1503,14 @@ const ProductForm = (props) => {
                                                 orderTax={singleProductTypeData.order_tax}
                                                 taxType={singleProductTypeData.tax_type}
                                                 currency={currency}
+                                                hideProfit={isService}
                                             />
                                         </div>
                                     </div>
                                 </section>
                             )}
 
-                            {isSingleType && (
+                            {isSingleType && !isService && (
                                 <PresentationsSection
                                     managePresentations={managePresentations}
                                     onToggleManagePresentations={(checked) => {
@@ -1503,6 +1579,7 @@ const ProductForm = (props) => {
                                                     </InputGroup>
                                                     <FieldError>{errors[`${vid}_code`]}</FieldError>
                                                 </div>
+                                                {!isService && (
                                                 <div className="col-md-4">
                                                     <FieldLabel required>Costo</FieldLabel>
                                                     <InputGroup>
@@ -1520,6 +1597,7 @@ const ProductForm = (props) => {
                                                     </InputGroup>
                                                     <FieldError>{errors[`${vid}_product_cost`]}</FieldError>
                                                 </div>
+                                                )}
                                                 <div className="col-md-4">
                                                     <FieldLabel required>Precio de venta</FieldLabel>
                                                     <InputGroup>
@@ -1553,8 +1631,11 @@ const ProductForm = (props) => {
                                                         orderTax={variation.order_tax}
                                                         taxType={variation.tax_type}
                                                         currency={currency}
+                                                        hideProfit={isService}
                                                     />
                                                 </div>
+                                                {!isService && (
+                                                <>
                                                 <div className="col-md-6">
                                                     <FieldLabel required>Cantidad inicial</FieldLabel>
                                                     <input
@@ -1582,12 +1663,14 @@ const ProductForm = (props) => {
                                                         min={0}
                                                     />
                                                 </div>
+                                                </>
+                                                )}
                                             </div>
                                         </section>
                                     );
                                 })}
 
-                            {isCreate && (
+                            {isCreate && !isService && (
                                 <section className="sale-panel product-stock-panel">
                                     <div className="sale-panel-heading">
                                         <div className="sale-panel-icon"><i className="bi bi-building-add" /></div>

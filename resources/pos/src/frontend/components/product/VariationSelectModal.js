@@ -111,6 +111,7 @@ const VariationSelectModal = ({ show, onHide, product, onConfirm }) => {
                     {filteredVariations.map((variation) => {
                         const isSelected = selectedVariationId === variation.id;
                         const stock = variation.attributes?.stock?.quantity || 0;
+                        const isService = Boolean(variation.attributes?.is_service);
                         const price = variation.attributes?.effective_price ?? variation.attributes?.product_price;
                         const label = variation.attributes?.variation_product?.variation_type_name || "Sin nombre";
                         const code = variation.attributes?.code || "Sin código";
@@ -125,7 +126,7 @@ const VariationSelectModal = ({ show, onHide, product, onConfirm }) => {
                                 </span>
                                 <span className="pos-option-card__meta">
                                     <span><FontAwesomeIcon icon={faBarcode} /> {code}</span>
-                                    <span className={stock <= 0 ? "is-empty" : ""}>{stock <= 0 ? "Sin stock" : `${stock} disponibles`}</span>
+                                    <span className={stock <= 0 ? "is-empty" : ""}>{isService ? "Servicio" : stock <= 0 ? "Sin stock" : `${stock} disponibles`}</span>
                                 </span>
                             </button>
                         );

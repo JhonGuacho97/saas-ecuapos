@@ -131,10 +131,18 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
         'barcode_symbol',
         'manage_presentations',
         'is_kit',
+        'is_service',
+        'open_price',
         'catalog_visible',
         'catalog_featured',
         'catalog_description',
     ];
+
+    /**
+     * Cantidad "disponible" que el POS ve para un servicio: el front valida
+     * cantidades contra el stock, y un servicio nunca se agota.
+     */
+    public const SERVICE_AVAILABLE_QUANTITY = 999999;
 
     public static $rules = [
         'name' => 'required',
@@ -171,6 +179,8 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
         'order_tax' => 'float',
         'manage_presentations' => 'boolean',
         'is_kit' => 'boolean',
+        'is_service' => 'boolean',
+        'open_price' => 'boolean',
         'catalog_visible' => 'boolean',
         'catalog_featured' => 'boolean',
     ];
@@ -274,7 +284,7 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
             'product_unit_name' => $this->getProductUnitName(),
             'purchase_unit_name' => $this->getPurchaseUnitName(),
             'sale_unit_name' => $this->getSaleUnitName(),
-            'stock' => $this->stock,
+            'stock' => $this->is_service ? $this->serviceStock() : $this->stock,
             'warehouse' => $this->warehouse($this->id) ?? '',
             'barcode_url' => Storage::url('product_barcode/barcode-PR_' . $this->id . '.png'),
             // Si la lista ya trae el total pre-calculado (withSum, una sola
@@ -282,8 +292,13 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
             // el detalle de un producto suelto), cae al cálculo de siempre.
             // Para un kit, ninguno de los dos aplica -- se reemplaza por la
             // cantidad armable en vivo calculada arriba.
-            'in_stock' => $this->is_kit ? $inStockKit : ($this->stocks_sum_quantity ?? $this->inStock($this->id)),
+            'in_stock' => $this->is_service
+                ? self::SERVICE_AVAILABLE_QUANTITY
+                : ($this->is_kit ? $inStockKit : ($this->stocks_sum_quantity ?? $this->inStock($this->id))),
         ];
+
+        $fields['is_service'] = (bool) $this->is_service;
+        $fields['open_price'] = (bool) $this->open_price;
 
         $fields['is_kit'] = $this->is_kit;
         if ($this->is_kit) {
@@ -373,6 +388,42 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class, 'brand_id', 'id');
+    }
+
+    /**
+     * Stock ficticio de un servicio, con la misma forma que una fila de
+     * manage_stocks, para que el POS lo trate como siempre disponible.
+     */
+    public function serviceStock(): array
+    {
+        $warehouseId = request()->get('warehouse_id');
+
+        return [
+            'product_id' => $this->id,
+            'warehouse_id' => $warehouseId && $warehouseId !== 'null' ? (int) $warehouseId : null,
+            'quantity' => self::SERVICE_AVAILABLE_QUANTITY,
+        ];
+    }
+
+    /**
+     * Unidad "Servicio" (base y de venta/compra) que usan todos los
+     * servicios. Se crea la primera vez que alguien registra uno.
+     *
+     * @return array{product_unit:int, sale_unit:int, purchase_unit:int}
+     */
+    public static function serviceUnitIds(): array
+    {
+        $baseUnit = BaseUnit::firstOrCreate(['name' => 'Servicio']);
+        $unit = Unit::firstOrCreate(
+            ['name' => 'Servicio'],
+            ['short_name' => 'serv', 'base_unit' => $baseUnit->id]
+        );
+
+        return [
+            'product_unit' => $baseUnit->id,
+            'sale_unit' => $unit->id,
+            'purchase_unit' => $unit->id,
+        ];
     }
 
     public function stock(): HasOne
@@ -600,6 +651,12 @@ class Product extends BaseModel implements HasMedia, JsonResourceful
      */
     public function resolverMovimientoStock(float $baseQuantity): array
     {
+        // Un servicio no tiene inventario: venderlo, devolverlo o anularlo
+        // no mueve stock de nada.
+        if ($this->is_service) {
+            return [];
+        }
+
         if (!$this->is_kit) {
             return [['product_id' => $this->id, 'quantity' => $baseQuantity]];
         }

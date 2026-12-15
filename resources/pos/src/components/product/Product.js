@@ -135,7 +135,8 @@ const Product = (props) => {
                 product_unit: product?.attributes.product_unit?.name
                     ? product?.attributes.product_unit?.name
                     : "N/A",
-                in_stock: product.attributes.products?.reduce(
+                is_service: Boolean(product.attributes.is_service),
+                in_stock: product.attributes.is_service ? 0 : product.attributes.products?.reduce(
                     (sum, product) =>
                         sum + Number(product?.stock?.quantity || 0),
                     0
@@ -292,6 +293,9 @@ const Product = (props) => {
             name: getFormattedMessage("product.product-in-stock.label"),
             // name: "In stock",
             selector: (row) => row.in_stock,
+            cell: (row) => row.is_service
+                ? <span className="badge bg-light-primary">Servicio</span>
+                : row.in_stock,
             sortField: "in_stock",
             sortable: false,
         },
@@ -337,7 +341,7 @@ const Product = (props) => {
         0
     );
     const lowStockProducts = visibleProducts.filter(
-        (product) => Number(product.in_stock || 0) <= 10
+        (product) => !product.is_service && Number(product.in_stock || 0) <= 10
     ).length;
     const productStats = [
         {

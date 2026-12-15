@@ -106,6 +106,7 @@ class MainProduct extends Model implements HasMedia, JsonResourceful
             'min_price' => min($prices),
             'max_price' => max($prices),
             'images' => $this->image_url,
+            'is_service' => (bool) optional($this->products->first())->is_service,
             'products' => $this->products->map(function ($product) {
                 $productData = $product->prepareAttributes();
                 $productData['id'] = $product->id;

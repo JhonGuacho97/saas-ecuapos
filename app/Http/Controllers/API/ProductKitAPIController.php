@@ -276,6 +276,14 @@ class ProductKitAPIController extends AppBaseController
             );
         }
 
+        // Un servicio no tiene stock que descontar como componente.
+        $serviciosEntreComponentes = Product::whereIn('id', $ids)->where('is_service', true)->pluck('name');
+        if ($serviciosEntreComponentes->isNotEmpty()) {
+            throw new UnprocessableEntityHttpException(
+                'Un servicio no puede ser componente de un kit: ' . $serviciosEntreComponentes->implode(', ')
+            );
+        }
+
         // La presentación elegida tiene que ser realmente de ESE producto
         // -- si no, la equivalencia usada para descontar stock sería la de
         // otro producto.

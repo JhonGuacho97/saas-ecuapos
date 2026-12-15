@@ -107,11 +107,26 @@ class MainProductAPIController extends AppBaseController
             }
 
             $input['main_product_id'] = $mainProduct->id;
+            $isService = filter_var($input['is_service'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $input['is_service'] = $isService;
+            $input['open_price'] = $isService && filter_var($input['open_price'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            if ($isService) {
+                // Sin existencia inicial: un servicio no se compra ni se guarda.
+                unset($input['purchase_quantity'], $input['purchase_warehouse_id'], $input['purchase_supplier_id'],
+                    $input['purchase_status'], $input['purchase_date'], $input['presentations']);
+                $input['manage_presentations'] = false;
+                $input['stock_alert'] = null;
+            }
             if ($input['product_type'] == 2) {
                 $commonProductInput = Arr::except($input, 'variation_data');
 
                 $variationData = $input['variation_data'];
                 foreach ($variationData as $key => $variation) {
+                    if ($isService) {
+                        unset($variation['purchase_quantity']);
+                        $variation['product_cost'] = $variation['product_cost'] ?? 0;
+                        $variation['stock_alert'] = null;
+                    }
                     $variation = array_merge($variation, $commonProductInput);
                     $product = $productRepo->storeProduct($variation);
 
@@ -181,8 +196,13 @@ class MainProductAPIController extends AppBaseController
             // producto principal (antes se recalculaba pegando
             // product_code + nombre de la variante en cada guardado).
             $input['code'] = $product->code;
+            $productInput = $input;
+            unset($productInput['is_service']);
+            if (array_key_exists('open_price', $input)) {
+                $productInput['open_price'] = $product->is_service && filter_var($input['open_price'], FILTER_VALIDATE_BOOLEAN);
+            }
             $productRepo = app(ProductRepository::class);
-            $product = $productRepo->updateProduct($input, $product->id);
+            $product = $productRepo->updateProduct($productInput, $product->id);
         }
 
         return new MainProductResource($product);

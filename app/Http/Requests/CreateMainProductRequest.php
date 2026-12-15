@@ -16,6 +16,23 @@ class CreateMainProductRequest extends FormRequest
     }
 
     /**
+     * Un servicio usa siempre la unidad "Servicio" y no tiene costo de
+     * compra ni existencia inicial: se completan acá para que pase la
+     * misma validación que un producto.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (!$this->boolean('is_service')) {
+            return;
+        }
+
+        $this->merge(array_merge(Product::serviceUnitIds(), [
+            'product_cost' => $this->input('product_cost', '') === '' ? 0 : $this->input('product_cost'),
+            'manage_presentations' => '0',
+        ]));
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      */
     public function rules(): array

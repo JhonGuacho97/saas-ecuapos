@@ -501,9 +501,20 @@ class SaleRepository extends BaseRepository
             ? round((float) $saleItem['product_price'], 4)
             : $catalogPrice;
         $hasPriceOverride = abs($requestedPrice - $catalogPrice) > 0.0001;
+        // Servicio con "precio al cobrar" (ej. "Tatuaje desde $40"): el
+        // precio de catálogo es solo de referencia y el cajero escribe el
+        // real sin permiso de cambio de precio ni motivo.
+        $isOpenPrice = $product->is_service && $product->open_price && !$presentation;
+        if ($isOpenPrice && $requestedPrice <= 0) {
+            throw new UnprocessableEntityHttpException('Escribe el precio del servicio ' . $product->name . '.');
+        }
 
         $saleItem['catalog_price'] = $catalogPrice;
-        if ($hasPriceOverride) {
+        if ($isOpenPrice) {
+            $saleItem['product_price'] = $requestedPrice;
+            $saleItem['price_override_reason'] = null;
+            $saleItem['price_overridden_by'] = null;
+        } elseif ($hasPriceOverride) {
             $existingOverride = $expectedSaleId !== null && ! empty($saleItem['sale_item_id'])
                 ? SaleItem::whereKey($saleItem['sale_item_id'])
                     ->whereSaleId($expectedSaleId)

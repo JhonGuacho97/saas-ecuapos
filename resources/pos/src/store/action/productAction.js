@@ -90,9 +90,11 @@ export const fetchAllProducts = () => async (dispatch) => {
     );
 };
 
-export const fetchProductsByWarehouse = (id) => async (dispatch) => {
+// withServices: ventas, cotizaciones y devoluciones también venden
+// servicios; compras, transferencias y ajustes solo productos con stock.
+export const fetchProductsByWarehouse = (id, withServices = false) => async (dispatch) => {
     await apiRequest(dispatch,
-        () => apiConfig.get(`products?page[size]=0&warehouse_id=${id}`),
+        () => apiConfig.get(`products?page[size]=0&warehouse_id=${id}${withServices ? '&with_services=1' : ''}`),
         (response) => {
             dispatch({ type: productActionType.FETCH_PRODUCTS_BY_WAREHOUSE, payload: response.data.data });
         }

@@ -69,8 +69,17 @@ class ProductAPIController extends AppBaseController
         if ($request->get('warehouse_id') && $request->get('warehouse_id') != 'null') {
             $warehouseId = (int) $request->get('warehouse_id');
             $this->authorizeWarehouseAccess($warehouseId);
-            $products->whereHas('stock', function ($q) use ($warehouseId) {
-                $q->where('manage_stocks.warehouse_id', $warehouseId);
+            // Los servicios no tienen fila en manage_stocks: solo se suman
+            // donde se venden (POS, ventas, cotizaciones), no en compras,
+            // transferencias ni ajustes de inventario.
+            $withServices = $request->boolean('with_services');
+            $products->where(function ($query) use ($warehouseId, $withServices) {
+                $query->whereHas('stock', function ($q) use ($warehouseId) {
+                    $q->where('manage_stocks.warehouse_id', $warehouseId);
+                });
+                if ($withServices) {
+                    $query->orWhere('is_service', true);
+                }
             })->with([
                         'stock' => function (HasOne $query) use ($warehouseId) {
                             $query->where('manage_stocks.warehouse_id', $warehouseId);
@@ -142,8 +151,15 @@ class ProductAPIController extends AppBaseController
 
     public function update(UpdateProductRequest $request, $id): ProductResource
     {
-        $this->authorizeStoreOwnership($this->productRepository->find($id));
+        $existing = $this->productRepository->find($id);
+        $this->authorizeStoreOwnership($existing);
         $input = $request->all();
+        // Producto o servicio se elige al crearlo y no cambia después: el
+        // stock ya registrado quedaría huérfano.
+        unset($input['is_service']);
+        if (array_key_exists('open_price', $input)) {
+            $input['open_price'] = $existing->is_service && filter_var($input['open_price'], FILTER_VALIDATE_BOOLEAN);
+        }
 
         $product = $this->productRepository->updateProduct($input, $id);
 

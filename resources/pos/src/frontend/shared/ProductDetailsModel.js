@@ -73,7 +73,9 @@ const ProductDetailsModel = ({
     const breakdown = useMemo(() => calculateProductBreakdown(draftProduct), [draftProduct]);
     const originalPrice = Number(cartProduct?.original_product_price ?? cartProduct?.product_price ?? 0);
     const quantity = Number(cartProduct?.quantity || 1);
-    const priceChanged = Math.abs(Number(unitPrice || 0) - originalPrice) > 0.001;
+    const isOpenPrice = Boolean(cartProduct?.open_price);
+    const canEditPrice = canOverridePrice || isOpenPrice;
+    const priceChanged = !isOpenPrice && Math.abs(Number(unitPrice || 0) - originalPrice) > 0.001;
     // IVA con que entró la línea (el del producto). Si se cambia, la línea
     // viaja con tax_override y el servidor respeta ese IVA (con permiso).
     const originalTaxType = Number(cartProduct?.original_tax_type ?? cartProduct?.tax_type ?? 1) === 2 ? 2 : 1;
@@ -125,6 +127,7 @@ const ProductDetailsModel = ({
         onProductUpdateInCart({
             ...draftProduct,
             original_product_price: cartProduct.original_product_price ?? originalPrice,
+            open_price_confirmed: isOpenPrice ? true : cartProduct.open_price_confirmed,
             price_override_reason: priceChanged ? reason.trim() : null,
             price_overridden: priceChanged,
             original_tax_type: originalTaxType,
@@ -151,29 +154,29 @@ const ProductDetailsModel = ({
         <Modal show={isOpenCartItemUpdateModel} onHide={() => openProductDetailModal(false)} centered className="pos-modal pos-price-modal">
             <Modal.Header closeButton>
                 <div>
-                    <span className="pos-price-modal__eyebrow">AJUSTE PARA ESTA VENTA</span>
+                    <span className="pos-price-modal__eyebrow">{isOpenPrice ? "PRECIO DEL SERVICIO" : "AJUSTE PARA ESTA VENTA"}</span>
                     <Modal.Title>{cartProduct.name}</Modal.Title>
-                    <p>El catálogo no se modificará. El cambio aplica únicamente a esta línea.</p>
+                    <p>{isOpenPrice ? "Escribe el precio acordado con el cliente." : "El catálogo no se modificará. El cambio aplica únicamente a esta línea."}</p>
                 </div>
             </Modal.Header>
             <Modal.Body>
                 <div className="pos-price-comparison">
-                    <div><span>Precio de catálogo</span><strong>{money(originalPrice)}</strong></div>
+                    <div><span>{isOpenPrice ? "Precio de referencia" : "Precio de catálogo"}</span><strong>{money(originalPrice)}</strong></div>
                     <i className="bi bi-arrow-right" aria-hidden="true" />
                     <div className="is-final"><span>Precio final unitario</span><strong>{money(breakdown.finalPrice)}</strong></div>
                 </div>
 
                 <Form.Group className="mb-3" controlId="posPriceOverride">
                     <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
-                        <Form.Label className="mb-0">Nuevo precio</Form.Label>
+                        <Form.Label className="mb-0">{isOpenPrice ? "Precio a cobrar" : "Nuevo precio"}</Form.Label>
                         {priceChanged && canOverridePrice && <button type="button" className="pos-price-restore" onClick={restorePrice}>Restaurar precio</button>}
                     </div>
                     <InputGroup>
                         <InputGroup.Text>{currency}</InputGroup.Text>
-                        <Form.Control autoFocus={canOverridePrice} disabled={!canOverridePrice} inputMode="decimal" value={unitPrice} onKeyPress={decimalValidate} onChange={updateDecimal(setUnitPrice)} isInvalid={Boolean(errors.product_cost)} />
+                        <Form.Control autoFocus={canEditPrice} disabled={!canEditPrice} inputMode="decimal" value={unitPrice} onFocus={(event) => isOpenPrice && event.target.select()} onKeyPress={decimalValidate} onChange={updateDecimal(setUnitPrice)} isInvalid={Boolean(errors.product_cost)} />
                         <Form.Control.Feedback type="invalid">{errors.product_cost}</Form.Control.Feedback>
                     </InputGroup>
-                    {!canOverridePrice && <Form.Text>Tu rol puede aplicar descuentos, pero no reemplazar el precio de catálogo.</Form.Text>}
+                    {!canEditPrice && <Form.Text>Tu rol puede aplicar descuentos, pero no reemplazar el precio de catálogo.</Form.Text>}
                 </Form.Group>
 
                 <div className="pos-price-discount-grid">
