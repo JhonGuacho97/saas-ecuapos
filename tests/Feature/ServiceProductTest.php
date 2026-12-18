@@ -179,6 +179,35 @@ class ServiceProductTest extends TestCase
         ]);
     }
 
+    public function test_sin_marca_elegida_queda_sin_marca_y_no_se_duplica(): void
+    {
+        $this->context();
+        Sanctum::actingAs($this->user(['manage_products']), ['*']);
+
+        foreach (['CORTE02', 'BARBA02'] as $code) {
+            $this->withHeaders($this->headers)->post('/api/main-products', [
+                'name' => "Servicio {$code}",
+                'product_code' => $code,
+                'code' => $code,
+                'product_type' => 1,
+                'is_service' => '1',
+                'product_category_id' => $this->category->id,
+                'product_price' => 5,
+                'order_tax' => 0,
+                'tax_type' => 1,
+                'barcode_symbol' => Product::CODE128,
+            ], ['Accept' => 'application/json'])->assertSuccessful();
+        }
+
+        $sinMarca = Brand::where('store_id', $this->store->id)->where('name', Brand::DEFAULT_NAME)->get();
+        $this->assertCount(1, $sinMarca);
+        $this->assertSame(2, Product::whereIn('code', ['CORTE02', 'BARBA02'])->where('brand_id', $sinMarca->first()->id)->count());
+
+        // Con marca elegida se respeta la marca.
+        $this->assertSame($this->brand->id, (int) Brand::idOrDefault($this->brand->id, $this->store->id));
+        $this->assertSame($sinMarca->first()->id, Brand::idOrDefault('undefined', $this->store->id));
+    }
+
     private function context(): void
     {
         $suffix = Str::lower(Str::random(8));

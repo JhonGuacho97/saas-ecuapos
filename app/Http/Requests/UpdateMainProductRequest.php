@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Brand;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateMainProductRequest extends FormRequest
@@ -12,6 +13,12 @@ class UpdateMainProductRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /** Sin marca elegida => "Sin marca" de la tienda. */
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['brand_id' => Brand::idOrDefault($this->input('brand_id'), currentStoreId())]);
     }
 
     /**

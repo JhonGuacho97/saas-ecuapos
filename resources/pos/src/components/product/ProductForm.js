@@ -36,6 +36,8 @@ import { addUnit } from "../../store/action/unitsAction";
 import { fetchAllVariations } from "../../store/action/variationAction";
 import ReactMultiSelect from "../../shared/select/ReactMultiSelect";
 import PresentationsSection from "./sections/PresentationsSection";
+import ChipPicker from "../../shared/components/chip-picker/ChipPicker";
+import { fetchAllBaseUnits } from "../../store/action/baseUnitsAction";
 import apiConfig from "../../config/apiConfig";
 import { apiBaseURL } from "../../constants";
 import "../../assets/scss/custom/pages/sales-form.scss";
@@ -254,6 +256,74 @@ const ProductForm = (props) => {
     const [isService, setIsService] = useState(Boolean(singleProduct?.[0]?.is_service));
     const [openPrice, setOpenPrice] = useState(Boolean(singleProduct?.[0]?.open_price));
     const isSaving = useSelector((state) => state.isSaving);
+    const permissions = useSelector((state) => state.config);
+    const can = (permission) => Array.isArray(permissions) && permissions.includes(permission);
+
+    // ── Categoría, marca y unidad con botones ──────────────────────
+    // Las opciones se ven a la vista (las más usadas primero) y se pueden
+    // crear en el mismo lugar, sin salir del formulario.
+    const toOptions = (list, countKey) =>
+        (Array.isArray(list) ? list : []).map((item) => ({
+            value: item.id,
+            label: item.attributes?.name,
+            count: item.attributes?.[countKey],
+        }));
+    const categoryOptions = toOptions(productCategories, "products_count");
+    const brandOptions = toOptions(brands, "product_count");
+    // "Servicio" es la unidad de los servicios; no se elige a mano.
+    const unitOptions = toOptions(baseUnits).filter((option) => option.label !== "Servicio");
+
+    const apiError = (error, fallback) =>
+        new Error(error?.response?.data?.message || fallback);
+
+    const createCategory = async (name) => {
+        const formData = new FormData();
+        formData.append("name", name);
+        let created;
+        try {
+            const { data } = await apiConfig.post("product-categories", formData);
+            created = { value: data.data.id, label: data.data.attributes.name };
+        } catch (error) {
+            throw apiError(error, "No se pudo crear la categoría.");
+        }
+        // fetchAllProductCategories ya viene conectada (props): se llama
+        // directo, sin envolverla en dispatch. Refrescar la lista nunca
+        // debe hacer fallar la creación, que ya ocurrió.
+        Promise.resolve(fetchAllProductCategories()).catch(() => null);
+        return created;
+    };
+
+    const createBrand = async (name) => {
+        const formData = new FormData();
+        formData.append("name", name);
+        let created;
+        try {
+            const { data } = await apiConfig.post("brands", formData);
+            created = { value: data.data.id, label: data.data.attributes.name };
+        } catch (error) {
+            throw apiError(error, "No se pudo crear la marca.");
+        }
+        Promise.resolve(fetchAllBrands()).catch(() => null);
+        return created;
+    };
+
+    // Una unidad nueva necesita su unidad base y una unidad de venta con
+    // el mismo nombre, para que venta y compra se llenen solas.
+    const createUnit = async (name) => {
+        let baseUnit;
+        try {
+            const { data } = await apiConfig.post(apiBaseURL.BASE_UNITS, { name });
+            baseUnit = data.data;
+        } catch (error) {
+            throw apiError(error, "No se pudo crear la unidad.");
+        }
+        const shortName = name.replace(/\s+/g, "").slice(0, 4).toLowerCase() || name;
+        await apiConfig
+            .post(apiBaseURL.UNITS, { name, short_name: shortName, base_unit: baseUnit.id })
+            .catch(() => null);
+        Promise.resolve(dispatch(fetchAllBaseUnits())).catch(() => null);
+        return { value: baseUnit.id, label: baseUnit.attributes.name };
+    };
 
     useEffect(() => {
         fetchAllBrands();
@@ -734,10 +804,6 @@ const ProductForm = (props) => {
             errorss["product_category_id"] = getFormattedMessage(
                 "product.input.product-category.validate.label"
             );
-        } else if (!productValue["brand_id"]) {
-            errorss["brand_id"] = getFormattedMessage(
-                "product.input.brand.validate.label"
-            );
         } else if (!productValue["barcode_symbol"]) {
             errorss["barcode_symbol"] = getFormattedMessage(
                 "product.input.barcode-symbology.validate.label"
@@ -939,7 +1005,9 @@ const ProductForm = (props) => {
             "product_category_id",
             productValue.product_category_id.value
         );
-        formData.append("brand_id", productValue.brand_id.value);
+        if (productValue.brand_id?.value) {
+            formData.append("brand_id", productValue.brand_id.value);
+        }
         if (productValue.barcode_symbol[0]) {
             formData.append(
                 "barcode_symbol",
@@ -1239,53 +1307,52 @@ const ProductForm = (props) => {
                                         </InputGroup>
                                         <FieldError>{errors["code"]}</FieldError>
                                     </div>
-                                    <div className="col-md-6">
+                                    <div className="col-12">
                                         <FieldLabel required>Categoría</FieldLabel>
-                                        <ReactSelect
-                                            isRequired
-                                            placeholder="Elige una categoría"
-                                            defaultValue={selectedProductCategory}
+                                        <ChipPicker
+                                            ariaLabel="Categoría"
+                                            options={categoryOptions}
                                             value={productValue.product_category_id}
-                                            data={productCategories}
-                                            onChange={onProductCategoryChange}
-                                            errors={errors["product_category_id"]}
+                                            onChange={(option) => option && onProductCategoryChange(option)}
+                                            onCreate={can("manage_product_categories") ? createCategory : undefined}
+                                            createLabel="Nueva categoría"
+                                            searchPlaceholder="Buscar categoría"
+                                            limit={10}
+                                            error={errors["product_category_id"]}
                                         />
+                                        <FieldError>{errors["product_category_id"]}</FieldError>
                                     </div>
-                                    <div className="col-md-6">
-                                        <FieldLabel required>Marca</FieldLabel>
-                                        <ReactSelect
-                                            isRequired
-                                            placeholder="Elige una marca"
-                                            defaultValue={selectedBrand}
-                                            errors={errors["brand_id"]}
-                                            data={brands}
-                                            onChange={onBrandChange}
+                                    <div className="col-12">
+                                        <FieldLabel>Marca</FieldLabel>
+                                        <ChipPicker
+                                            ariaLabel="Marca"
+                                            options={brandOptions}
                                             value={productValue.brand_id}
+                                            onChange={(option) => onBrandChange(option || "")}
+                                            onCreate={can("manage_brands") ? createBrand : undefined}
+                                            allowClear
+                                            createLabel="Nueva marca"
+                                            searchPlaceholder="Buscar o crear marca"
+                                            limit={6}
+                                            error={errors["brand_id"]}
                                         />
+                                        <p className="product-field-hint">Opcional: si no eliges una, queda «Sin marca».</p>
                                     </div>
                                     {!isService && (
-                                    <div className="col-md-6">
+                                    <div className="col-12">
                                         <FieldLabel required>Unidad</FieldLabel>
-                                        <InputGroup className="flex-nowrap dropdown-side-btn">
-                                            <ReactSelect
-                                                isRequired
-                                                className="position-relative"
-                                                placeholder="Ej. Unidad, Kilo, Litro"
-                                                defaultValue={productValue.product_unit}
-                                                value={productValue.product_unit}
-                                                data={baseUnits}
-                                                errors={errors["product_unit"]}
-                                                onChange={handleProductUnitChange}
-                                            />
-                                            <Button
-                                                onClick={() => showUnitModel(true)}
-                                                className="position-absolute model-dtn"
-                                                title="Nueva unidad"
-                                                aria-label="Nueva unidad"
-                                            >
-                                                <FontAwesomeIcon icon={faPlus} />
-                                            </Button>
-                                        </InputGroup>
+                                        <ChipPicker
+                                            ariaLabel="Unidad"
+                                            options={unitOptions}
+                                            value={productValue.product_unit}
+                                            onChange={(option) => option && handleProductUnitChange(option)}
+                                            onCreate={can("manage_units") ? createUnit : undefined}
+                                            createLabel="Nueva unidad"
+                                            searchPlaceholder="Buscar unidad"
+                                            limit={8}
+                                            error={errors["product_unit"]}
+                                        />
+                                        <FieldError>{errors["product_unit"]}</FieldError>
                                     </div>
                                     )}
                                     {isCreate && (
@@ -1312,14 +1379,17 @@ const ProductForm = (props) => {
                                         <>
                                             <div className="col-md-6">
                                                 <FieldLabel required>Variación</FieldLabel>
-                                                <ReactSelect
-                                                    isRequired
-                                                    placeholder="Ej. Talla, Color"
-                                                    value={productValue.variation}
-                                                    multiLanguageOption={variationsOptions}
-                                                    onChange={onVariationChange}
-                                                    errors={errors["variation"]}
+                                                <ChipPicker
+                                                    ariaLabel="Variación"
+                                                    options={variationsOptions.map((variation) => ({ value: variation.id, label: variation.name }))}
+                                                    value={typeof productValue.variation === "string" ? null : productValue.variation}
+                                                    onChange={(option) => option && onVariationChange(option)}
+                                                    emptyText="Crea las variaciones (Talla, Color…) en Clasificación."
+                                                    searchPlaceholder="Buscar variación"
+                                                    limit={8}
+                                                    error={errors["variation"]}
                                                 />
+                                                <FieldError>{errors["variation"]}</FieldError>
                                             </div>
                                             {typeof productValue.variation !== "string" && (
                                                 <div className="col-md-6">

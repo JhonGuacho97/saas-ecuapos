@@ -52,6 +52,32 @@ class Brand extends BaseModel implements HasMedia, JsonResourceful
 
     public const PATH = 'brand_image';
 
+    public const DEFAULT_NAME = 'Sin marca';
+
+    /**
+     * Marca que reciben los productos y servicios a los que no se les
+     * eligió una (una barbería no tiene marca). Se crea sola, una por
+     * tienda, la primera vez que hace falta.
+     */
+    public static function defaultForStore(?int $storeId): ?self
+    {
+        if (!$storeId) {
+            return null;
+        }
+
+        return static::query()->firstOrCreate(['store_id' => $storeId, 'name' => self::DEFAULT_NAME]);
+    }
+
+    /** brand_id vacío (o "undefined"/"null" desde un FormData) => "Sin marca". */
+    public static function idOrDefault($brandId, ?int $storeId)
+    {
+        if (!in_array($brandId, [null, '', 'undefined', 'null'], true)) {
+            return $brandId;
+        }
+
+        return static::defaultForStore($storeId)?->id;
+    }
+
     protected $appends = ['image_url'];
 
     public static $rules = [

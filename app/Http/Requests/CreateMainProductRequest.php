@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Brand;
 use App\Models\Product;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -22,6 +23,8 @@ class CreateMainProductRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        $this->merge(['brand_id' => Brand::idOrDefault($this->input('brand_id'), currentStoreId())]);
+
         if (!$this->boolean('is_service')) {
             return;
         }
