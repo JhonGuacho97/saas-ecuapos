@@ -67,7 +67,7 @@ const CashPaymentModel = (props) => {
     const isFinalCustomer = Boolean(selectedCustomer?.es_consumidor_final);
     const paymentRowsValid = paymentRows
         .filter((row) => Number(row.amount) > 0)
-        .every((row) => row.payment_type?.value && (Number(row.payment_type.value) === 1 || row.reference?.trim()));
+        .every((row) => row.payment_type?.value && ([1, 3].includes(Number(row.payment_type.value)) || row.reference?.trim()));
     const canSubmit = paymentRowsValid && (
         totalPaid >= Number(grandTotal)
         || (creditSaleEnabled && !isFinalCustomer && Boolean(selectedCustomer?.value))
@@ -267,15 +267,15 @@ const CashPaymentModel = (props) => {
                                         )}
                                         {Number(row.payment_type?.value) !== 1 && (
                                             <div className="pos-payment-reference">
-                                                <Form.Label>Referencia del pago</Form.Label>
+                                                <Form.Label>{Number(row.payment_type?.value) === 3 ? 'Referencia (opcional)' : 'Referencia del pago'}</Form.Label>
                                                 <Form.Control
                                                     type="text"
                                                     value={row.reference || ''}
                                                     maxLength={100}
-                                                    placeholder={Number(row.payment_type?.value) === 3 ? 'Ej. número de transferencia' : 'Ej. número de comprobante'}
+                                                    placeholder={Number(row.payment_type?.value) === 3 ? 'Últimos 4 dígitos o nombre de quien transfiere' : 'Ej. número de comprobante'}
                                                     onChange={(event) => onPaymentRowReferenceChange(row.id, event.target.value)}
                                                 />
-                                                <small>Ayuda a conciliar el cobro al cerrar caja.</small>
+                                                <small>{Number(row.payment_type?.value) === 3 ? 'Puedes dejarlo vacío: se revisa por monto y hora.' : 'Ayuda a conciliar el cobro al cerrar caja.'}</small>
                                             </div>
                                         )}
                                     </div>

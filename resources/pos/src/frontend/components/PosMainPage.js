@@ -309,8 +309,8 @@ const PosMainPage = (props) => {
             errors["payment"] = "Selecciona el método de cada pago ingresado.";
             isValid = false;
         }
-        if (paymentRows.some((row) => Number(row.amount) > 0 && Number(row.payment_type?.value) !== 1 && !row.reference?.trim())) {
-            errors["payment"] = "Agrega una referencia para los pagos que no son en efectivo.";
+        if (paymentRows.some((row) => Number(row.amount) > 0 && ![1, 3].includes(Number(row.payment_type?.value)) && !row.reference?.trim())) {
+            errors["payment"] = "Agrega una referencia para los pagos con cheque u otro medio.";
             isValid = false;
         }
         const newBalance = Math.max(0, Number(grandTotal) - Math.min(Number(grandTotal), totalTendered));

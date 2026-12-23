@@ -785,6 +785,8 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
     Route::middleware('permission:view_bank_transfer_payments|reconcile_bank_transfer_payments|manage_sale')
         ->prefix('bank-transfer-payments')->group(function () {
         Route::get('/', [BankTransferPaymentAPIController::class, 'index']);
+        Route::patch('reconciliation', [BankTransferPaymentAPIController::class, 'reconcileMany'])
+            ->middleware('permission:reconcile_bank_transfer_payments|manage_sale');
         Route::get('{salesPayment}', [BankTransferPaymentAPIController::class, 'show']);
         Route::patch('{salesPayment}/reconciliation', [BankTransferPaymentAPIController::class, 'reconcile'])
             ->middleware('permission:reconcile_bank_transfer_payments|manage_sale');

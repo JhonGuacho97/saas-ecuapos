@@ -11,10 +11,35 @@ import useReadOnlyMode from '../../hooks/useReadOnlyMode';
 import './bank-transfer-payments.scss';
 
 const initialMeta = { current_page: 1, last_page: 1, from: 0, to: 0, total: 0 };
+const emptyFilters = { search: '', start_date: '', end_date: '', reference_state: '', mixed: '' };
+const tabs = [
+    { key: 'PENDING', label: 'Por revisar', count: 'pending' },
+    { key: 'VERIFIED', label: 'Verificadas', count: 'verified' },
+    { key: 'OBSERVED', label: 'Observadas', count: 'observed' },
+    { key: '', label: 'Todas', count: 'all' },
+];
 const statuses = {
-    PENDING: ['Pendiente', 'is-pending'], VERIFIED: ['Verificada', 'is-verified'], OBSERVED: ['Observada', 'is-observed'],
+    PENDING: ['Por revisar', 'is-pending'], VERIFIED: ['Verificada', 'is-verified'], OBSERVED: ['Observada', 'is-observed'],
 };
 const paymentNames = { 1: 'Efectivo', 2: 'Cheque', 3: 'Transferencia', 4: 'Otro' };
+
+const pad = (n) => String(n).padStart(2, '0');
+const localIsoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const dayLabel = (iso) => {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (iso === localIsoDate(today)) return 'Hoy';
+    if (iso === localIsoDate(yesterday)) return 'Ayer';
+    const [y, m, d] = String(iso).split('-').map(Number);
+    const label = new Date(y, m - 1, d).toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+};
+const timeLabel = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', hour12: false });
+};
 
 const BankTransferPayments = () => {
     const dispatch = useDispatch();
@@ -24,28 +49,36 @@ const BankTransferPayments = () => {
     const canReconcile = !readOnly && (permissions.includes('reconcile_bank_transfer_payments') || permissions.includes('manage_sale'));
     const [rows, setRows] = useState([]);
     const [summary, setSummary] = useState({});
+    const [days, setDays] = useState([]);
     const [meta, setMeta] = useState(initialMeta);
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
+    const [busy, setBusy] = useState(null);
+    const [tab, setTab] = useState('PENDING');
     const [page, setPage] = useState(1);
-    const [filters, setFilters] = useState({ search: '', status: '', start_date: '', end_date: '', mixed: '', reference_state: '' });
+    const [filters, setFilters] = useState(emptyFilters);
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [selected, setSelected] = useState(null);
-    const [review, setReview] = useState({ status: 'VERIFIED', note: '' });
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [observing, setObserving] = useState(null);
+    const [observeNote, setObserveNote] = useState('');
+    const [confirmDuplicate, setConfirmDuplicate] = useState(null);
+    const [detail, setDetail] = useState(null);
     const requestVersion = useRef(0);
 
+    const hasNarrowingFilters = Boolean(debouncedSearch || filters.reference_state || filters.mixed);
+    const hasFilters = hasNarrowingFilters || Boolean(filters.start_date || filters.end_date);
+
     const query = useMemo(() => {
-        const params = new URLSearchParams({ page: String(page), per_page: '15' });
+        const params = new URLSearchParams({ page: String(page), per_page: tab === 'PENDING' ? '100' : '25' });
+        if (tab) params.set('status', tab);
         Object.entries({ ...filters, search: debouncedSearch }).forEach(([key, value]) => value !== '' && params.set(key, value));
         return params.toString();
-    }, [filters.status, filters.start_date, filters.end_date, filters.mixed, filters.reference_state, debouncedSearch, page]);
+    }, [tab, page, filters.start_date, filters.end_date, filters.reference_state, filters.mixed, debouncedSearch]);
 
     useEffect(() => {
         const timeout = window.setTimeout(() => {
             setPage(1);
             setDebouncedSearch(filters.search.trim());
         }, 350);
-
         return () => window.clearTimeout(timeout);
     }, [filters.search]);
 
@@ -57,7 +90,9 @@ const BankTransferPayments = () => {
             if (version !== requestVersion.current) return;
             setRows(response.data.data || []);
             setSummary(response.data.summary || {});
+            setDays(response.data.days || []);
             setMeta({ ...initialMeta, ...(response.data.meta || {}) });
+            setSelectedIds((ids) => ids.filter((id) => (response.data.data || []).some((row) => row.id === id)));
         } catch (error) {
             if (version !== requestVersion.current) return;
             dispatch(addToast({ text: error?.response?.data?.message || 'No se pudieron cargar las transferencias.', type: toastType.ERROR }));
@@ -67,84 +102,252 @@ const BankTransferPayments = () => {
     }, [dispatch, query]);
 
     useEffect(() => { load(); }, [load]);
+
     useEffect(() => {
-        if (!selected) return undefined;
+        if (!detail) return undefined;
         const old = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        const close = (event) => event.key === 'Escape' && !saving && setSelected(null);
+        const close = (event) => event.key === 'Escape' && !busy && setDetail(null);
         document.addEventListener('keydown', close);
         return () => { document.body.style.overflow = old; document.removeEventListener('keydown', close); };
-    }, [selected, saving]);
+    }, [detail, busy]);
 
     const money = (value) => `${currency}${Number(value || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const changeTab = (key) => { setTab(key); setPage(1); setSelectedIds([]); setObserving(null); };
     const updateFilter = (key, value) => { setPage(1); setFilters((current) => ({ ...current, [key]: value })); };
-    const clearFilters = () => { setFilters({ search: '', status: '', start_date: '', end_date: '', mixed: '', reference_state: '' }); setDebouncedSearch(''); setPage(1); };
-    const openDetail = (row) => { setSelected(row); setReview({ status: row.reconciliation_status || 'PENDING', note: row.reconciliation_note || '' }); };
+    const toggleChip = (key, value) => updateFilter(key, filters[key] === value ? '' : value);
+    const clearFilters = () => { setFilters(emptyFilters); setDebouncedSearch(''); setPage(1); };
+    const errorText = (error, fallback) => {
+        const errors = error?.response?.data?.errors;
+        return errors ? Object.values(errors).flat()[0] : (error?.response?.data?.message || fallback);
+    };
 
-    const saveReview = async (event) => {
-        event.preventDefault();
-        setSaving(true);
+    const undo = async (ids) => {
         try {
-            const response = await apiConfig.patch(`bank-transfer-payments/${selected.id}/reconciliation`, review);
-            dispatch(addToast({ text: response.data.message || 'Transferencia actualizada.' }));
-            setSelected(null);
+            const response = await apiConfig.patch('bank-transfer-payments/reconciliation', { status: 'PENDING', ids });
+            dispatch(addToast({ text: response.data.message }));
+        } catch (error) {
+            dispatch(addToast({ text: errorText(error, 'No se pudo deshacer.'), type: toastType.ERROR }));
+        }
+        load();
+    };
+
+    const notifyVerified = (message, ids) => dispatch(addToast({
+        text: message, actionLabel: 'Deshacer', onAction: () => undo(ids),
+    }));
+
+    const setStatus = async (row, status, note = '') => {
+        setBusy(`row-${row.id}`);
+        try {
+            const response = await apiConfig.patch(`bank-transfer-payments/${row.id}/reconciliation`, { status, note });
+            if (status === 'VERIFIED') {
+                notifyVerified(response.data.message, [row.id]);
+            } else {
+                dispatch(addToast({ text: response.data.message }));
+            }
+            setObserving(null);
+            setConfirmDuplicate(null);
+            setDetail((current) => current && current.id === row.id ? response.data.data : current);
             await load();
         } catch (error) {
-            const errors = error?.response?.data?.errors;
-            dispatch(addToast({ text: errors ? Object.values(errors).flat()[0] : (error?.response?.data?.message || 'No se pudo actualizar.'), type: toastType.ERROR }));
-        } finally { setSaving(false); }
+            dispatch(addToast({ text: errorText(error, 'No se pudo actualizar.'), type: toastType.ERROR }));
+        } finally { setBusy(null); }
     };
+
+    const verify = (row) => {
+        if (row.duplicate_count > 1 && confirmDuplicate !== row.id) {
+            setConfirmDuplicate(row.id);
+            return;
+        }
+        setStatus(row, 'VERIFIED');
+    };
+
+    const startObserve = (row) => { setObserving(row.id); setObserveNote(row.reconciliation_note || ''); setConfirmDuplicate(null); };
+    const saveObserve = (event, row) => {
+        event.preventDefault();
+        if (!observeNote.trim()) {
+            dispatch(addToast({ text: 'Indica el motivo de la observación.', type: toastType.ERROR }));
+            return;
+        }
+        setStatus(row, 'OBSERVED', observeNote.trim());
+    };
+
+    const verifyMany = async (payload, busyKey) => {
+        setBusy(busyKey);
+        try {
+            const response = await apiConfig.patch('bank-transfer-payments/reconciliation', { status: 'VERIFIED', ...payload });
+            notifyVerified(response.data.message, response.data.ids || []);
+            setSelectedIds([]);
+            await load();
+        } catch (error) {
+            dispatch(addToast({ text: errorText(error, 'No se pudieron verificar.'), type: toastType.ERROR }));
+            if (error?.response?.status === 409) load();
+        } finally { setBusy(null); }
+    };
+
+    const selectable = (row) => canReconcile && row.reconciliation_status !== 'VERIFIED';
+    const toggleSelected = (id) => setSelectedIds((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
+    const selectedRows = rows.filter((row) => selectedIds.includes(row.id));
+    const selectedAmount = selectedRows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+
+    const groups = useMemo(() => {
+        if (tab !== 'PENDING') return [{ date: null, rows }];
+        const map = new Map();
+        rows.forEach((row) => {
+            if (!map.has(row.payment_date)) map.set(row.payment_date, []);
+            map.get(row.payment_date).push(row);
+        });
+        return Array.from(map.entries()).map(([date, items]) => ({ date, rows: items, day: days.find((day) => day.date === date) }));
+    }, [rows, days, tab]);
+
+    const renderActions = (row) => {
+        if (!canReconcile) return null;
+        const working = busy === `row-${row.id}`;
+        const status = row.reconciliation_status;
+        return <div className="bt-row-actions" onClick={(event) => event.stopPropagation()}>
+            {status !== 'VERIFIED' && <button type="button" className={`bt-btn-verify${confirmDuplicate === row.id ? ' is-confirm' : ''}`} disabled={working} onClick={() => verify(row)}>
+                <i className="bi bi-check-lg" /> {confirmDuplicate === row.id ? 'Verificar igual' : 'Verificar'}
+            </button>}
+            {status === 'PENDING' && <button type="button" className="bt-btn-ghost" disabled={working} onClick={() => startObserve(row)}>Observar</button>}
+            {status !== 'PENDING' && <button type="button" className="bt-btn-ghost" disabled={working} onClick={() => setStatus(row, 'PENDING')}>Reabrir</button>}
+        </div>;
+    };
+
+    const renderRow = (row) => {
+        const status = statuses[row.reconciliation_status] || statuses.PENDING;
+        const isDuplicate = row.duplicate_count > 1;
+        const transfer = row.sale.payments.filter((payment) => payment.payment_type !== 3);
+        return <div key={row.id} className={`bt-row${selectedIds.includes(row.id) ? ' is-selected' : ''}`}>
+            <div className="bt-row-main" role="button" tabIndex={0} onClick={() => setDetail(row)} onKeyDown={(event) => event.key === 'Enter' && setDetail(row)}>
+                {selectable(row)
+                    ? <label className="bt-check" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelected(row.id)} aria-label={`Seleccionar transferencia de ${money(row.amount)}`} /></label>
+                    : <span className="bt-check" />}
+                <div className="bt-time"><strong>{timeLabel(row.created_at) || '—'}</strong>{tab !== 'PENDING' && <small>{dayLabel(row.payment_date)}</small>}</div>
+                <div className="bt-money"><strong>{money(row.amount)}</strong>{row.sale.is_mixed && <small>de {money(row.sale.grand_total)}</small>}</div>
+                <div className="bt-who">
+                    <strong>{row.sale.customer?.name || 'Sin cliente'}</strong>
+                    <small>
+                        {row.reference ? <span className="bt-ref">Ref. {row.reference}</span> : <span className="bt-ref is-empty">Sin referencia</span>}
+                        <span>{row.sale.reference_code}{row.sale.cashier ? ` · ${row.sale.cashier}` : ''}</span>
+                    </small>
+                    <div className="bt-tags">
+                        {isDuplicate && <span className="bt-tag is-danger"><i className="bi bi-exclamation-triangle" /> Referencia repetida ({row.duplicate_count})</span>}
+                        {row.sale.is_mixed && <span className="bt-tag">Pago mixto{transfer.length ? `: ${transfer.map((payment) => `${paymentNames[payment.payment_type]} ${money(payment.amount)}`).join(' + ')}` : ''}</span>}
+                        {tab !== 'PENDING' && <span className={`bt-status ${status[1]}`}>{status[0]}</span>}
+                        {row.reconciliation_status === 'OBSERVED' && row.reconciliation_note && <span className="bt-tag is-note">{row.reconciliation_note}</span>}
+                        {row.reconciliation_status === 'VERIFIED' && row.reconciled_by && <span className="bt-tag is-muted">por {row.reconciled_by}</span>}
+                    </div>
+                </div>
+                {renderActions(row)}
+            </div>
+            {confirmDuplicate === row.id && <div className="bt-inline-warning"><i className="bi bi-exclamation-triangle" /> Esta referencia y este monto aparecen en {row.duplicate_count} cobros. Revisa en el banco que sean transferencias distintas y pulsa «Verificar igual».</div>}
+            {observing === row.id && <form className="bt-observe" onSubmit={(event) => saveObserve(event, row)}>
+                <input autoFocus value={observeNote} maxLength={1000} onChange={(event) => setObserveNote(event.target.value)} placeholder="¿Qué pasó? Ej. no aparece en el banco, monto distinto…" />
+                <button type="submit" className="bt-btn-warn" disabled={busy === `row-${row.id}`}>Observar</button>
+                <button type="button" className="bt-btn-ghost" onClick={() => setObserving(null)}>Cancelar</button>
+            </form>}
+        </div>;
+    };
+
+    const pendingTotal = Number(summary.pending_total || 0);
 
     return <MasterLayout>
         <TabTitle title="Cobros por transferencia" />
         {loading && <TopProgressBar force />}
         <main className="bt-module">
             <header className="bt-heading">
-                <div><span>CONTROL BANCARIO</span><h1>Cobros por transferencia</h1><p>Consulta pagos simples y mixtos, valida comprobantes y detecta referencias repetidas.</p></div>
-                <button className="btn" type="button" onClick={load}><i className="bi bi-arrow-clockwise" /> Actualizar</button>
+                <div>
+                    <h1>Cobros por transferencia</h1>
+                    <p className="bt-summary-line">
+                        {pendingTotal > 0
+                            ? <><b className="is-pending">{pendingTotal} por revisar · {money(summary.pending_amount)}</b><span>·</span></>
+                            : <><b className="is-ok"><i className="bi bi-check-circle" /> Todo al día</b><span>·</span></>}
+                        {summary.verified_month || 0} verificadas este mes
+                    </p>
+                </div>
+                <button className="bt-refresh" type="button" onClick={load} disabled={loading}><i className="bi bi-arrow-clockwise" /> Actualizar</button>
             </header>
 
-            <section className="bt-metrics">
-                <article><i className="bi bi-bank" /><div><span>Total recibido</span><strong>{money(summary.amount)}</strong><small>{summary.count || 0} movimientos</small></div></article>
-                <article className="is-warning"><i className="bi bi-hourglass-split" /><div><span>Por verificar</span><strong>{summary.pending || 0}</strong><small>Requieren revisión</small></div></article>
-                <article className="is-success"><i className="bi bi-patch-check" /><div><span>Verificadas</span><strong>{summary.verified || 0}</strong><small>Conciliadas</small></div></article>
-                <article className="is-mixed"><i className="bi bi-intersect" /><div><span>Pagos mixtos</span><strong>{summary.mixed || 0}</strong><small>Efectivo + transferencia u otro</small></div></article>
-            </section>
-
             <section className="bt-card">
-                <div className="bt-card-title"><div><h2>Movimientos bancarios</h2><p>Busca por comprobante, venta, factura, cliente o identificación.</p></div>{Number(summary.missing_reference) > 0 && <button type="button" className="bt-alert" onClick={() => updateFilter('reference_state', 'missing')}><i className="bi bi-exclamation-triangle" /> {summary.missing_reference} sin referencia</button>}</div>
-                <div className="bt-filters">
-                    <label className="bt-search"><span>Buscar</span><div><i className="bi bi-search" /><input value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} placeholder="N.º comprobante, venta o cliente" /></div></label>
-                    <label><span>Estado</span><select value={filters.status} onChange={(e) => updateFilter('status', e.target.value)}><option value="">Todos</option><option value="PENDING">Pendiente</option><option value="VERIFIED">Verificada</option><option value="OBSERVED">Observada</option></select></label>
-                    <label><span>Tipo de cobro</span><select value={filters.mixed} onChange={(e) => updateFilter('mixed', e.target.value)}><option value="">Todos</option><option value="1">Pago mixto</option><option value="0">Solo transferencia</option></select></label>
-                    <label><span>Referencia</span><select value={filters.reference_state} onChange={(e) => updateFilter('reference_state', e.target.value)}><option value="">Todas</option><option value="missing">Sin referencia</option><option value="duplicate">Posible duplicada</option></select></label>
-                    <label><span>Desde</span><input type="date" value={filters.start_date} onChange={(e) => updateFilter('start_date', e.target.value)} /></label>
-                    <label><span>Hasta</span><input type="date" value={filters.end_date} onChange={(e) => updateFilter('end_date', e.target.value)} /></label>
-                    <div className="bt-filter-actions"><button type="button" className="btn" onClick={clearFilters}><i className="bi bi-arrow-counterclockwise" /> Limpiar filtros</button></div>
+                <nav className="bt-tabs" role="tablist">
+                    {tabs.map((item) => <button key={item.key || 'all'} type="button" role="tab" aria-selected={tab === item.key} className={tab === item.key ? 'is-active' : ''} onClick={() => changeTab(item.key)}>
+                        {item.label}<span>{summary[item.count] ?? 0}</span>
+                    </button>)}
+                </nav>
+
+                <div className="bt-toolbar">
+                    <label className="bt-search"><i className="bi bi-search" /><input value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} placeholder="Buscar referencia, venta o cliente" aria-label="Buscar" /></label>
+                    <div className="bt-dates">
+                        <input type="date" value={filters.start_date} onChange={(event) => updateFilter('start_date', event.target.value)} aria-label="Desde" />
+                        <span>a</span>
+                        <input type="date" value={filters.end_date} onChange={(event) => updateFilter('end_date', event.target.value)} aria-label="Hasta" />
+                    </div>
+                    <div className="bt-chips">
+                        <button type="button" className={filters.reference_state === 'duplicate' ? 'is-active' : ''} onClick={() => toggleChip('reference_state', 'duplicate')}>Posible duplicada</button>
+                        <button type="button" className={filters.reference_state === 'missing' ? 'is-active' : ''} onClick={() => toggleChip('reference_state', 'missing')}>Sin referencia</button>
+                        <button type="button" className={filters.mixed === '1' ? 'is-active' : ''} onClick={() => toggleChip('mixed', '1')}>Pago mixto</button>
+                        {hasFilters && <button type="button" className="bt-clear" onClick={clearFilters}>Limpiar</button>}
+                    </div>
                 </div>
 
-                <div className="bt-table-wrap"><table><thead><tr><th>Fecha / venta</th><th>Cliente</th><th>Comprobante</th><th>Desglose</th><th>Monto transferido</th><th>Estado</th><th /></tr></thead><tbody>
-                    {!loading && rows.length === 0 && <tr><td colSpan="7"><div className="bt-empty"><i className="bi bi-bank" /><strong>No hay transferencias con estos filtros</strong><span>Prueba cambiando el rango o el criterio de búsqueda.</span></div></td></tr>}
-                    {rows.map((row) => { const status = statuses[row.reconciliation_status] || statuses.PENDING; return <tr key={row.id}>
-                        <td><strong>{row.payment_date}</strong><small>{row.sale.reference_code}{row.sale.electronic_document ? ` · ${row.sale.electronic_document}` : ''}</small></td>
-                        <td><strong>{row.sale.customer?.name || 'Sin cliente'}</strong><small>{row.sale.warehouse?.name} · {row.sale.cashier || 'Sin cajero'}</small></td>
-                        <td><strong className={row.missing_reference ? 'is-danger-text' : ''}>{row.reference || 'Sin referencia'}</strong>{row.duplicate_count > 1 && <small className="is-danger-text"><i className="bi bi-copy" /> aparece {row.duplicate_count} veces</small>}</td>
-                        <td><div className="bt-payments">{row.sale.payments.map((payment, index) => <span key={`${row.id}-${index}`} className={payment.payment_type === 3 ? 'is-transfer' : ''}>{paymentNames[payment.payment_type]} {money(payment.amount)}</span>)}</div></td>
-                        <td className="bt-amount">{money(row.amount)}{row.sale.is_mixed && <small>Venta total {money(row.sale.grand_total)}</small>}</td>
-                        <td><span className={`bt-status ${status[1]}`}>{status[0]}</span></td>
-                        <td><button className="bt-detail" type="button" onClick={() => openDetail(row)}>Revisar <i className="bi bi-arrow-right" /></button></td>
-                    </tr>; })}
-                </tbody></table></div>
-                <footer className="bt-pagination"><span>{meta.from || 0}–{meta.to || 0} de {meta.total || 0}</span><div><button disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><i className="bi bi-chevron-left" /></button><b>Página {page} de {meta.last_page}</b><button disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}><i className="bi bi-chevron-right" /></button></div></footer>
+                {!loading && rows.length === 0 && <div className="bt-empty">
+                    {tab === 'PENDING' && !hasFilters
+                        ? <><i className="bi bi-check2-circle is-ok" /><strong>Todo al día</strong><span>No hay transferencias por revisar.</span></>
+                        : <><i className="bi bi-bank" /><strong>No hay transferencias con estos filtros</strong><span>Prueba cambiando las fechas o la búsqueda.</span></>}
+                </div>}
+
+                {groups.filter((group) => group.rows.length > 0).map((group) => <section key={group.date || 'list'} className="bt-group">
+                    {group.date && <header className="bt-day">
+                        <div>
+                            <strong>{dayLabel(group.date)}</strong>
+                            <span>{group.day ? `${group.day.count} ${group.day.count === 1 ? 'transferencia' : 'transferencias'} · ${money(group.day.amount)}` : ''}</span>
+                            {group.day && group.rows.length < group.day.count && <small>Mostrando {group.rows.length} de {group.day.count}</small>}
+                        </div>
+                        {canReconcile && group.day && !hasNarrowingFilters && <button type="button" className="bt-btn-day" disabled={busy === `day-${group.date}`}
+                            onClick={() => verifyMany({ date: group.date, expected_count: group.day.count, expected_amount: group.day.amount }, `day-${group.date}`)}>
+                            <i className="bi bi-check2-all" /> {busy === `day-${group.date}` ? 'Verificando…' : `Verificar el día (${money(group.day.amount)})`}
+                        </button>}
+                    </header>}
+                    {group.rows.map(renderRow)}
+                </section>)}
+
+                {meta.last_page > 1 && <footer className="bt-pagination"><span>{meta.from || 0}–{meta.to || 0} de {meta.total || 0}</span><div><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Página anterior"><i className="bi bi-chevron-left" /></button><b>Página {page} de {meta.last_page}</b><button type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)} aria-label="Página siguiente"><i className="bi bi-chevron-right" /></button></div></footer>}
             </section>
+
+            {tab === 'PENDING' && pendingTotal > 0 && <p className="bt-tip"><i className="bi bi-lightbulb" /> Abre la app del banco: si el total del día coincide, pulsa «Verificar el día». Si no, compara por hora y monto, y marca «Observar» la que no aparezca.</p>}
         </main>
 
-        {selected && createPortal(<div className="bt-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && setSelected(null)}><section className="bt-modal">
-            <header><div className="bt-modal-icon"><i className="bi bi-bank" /></div><div><span>COMPROBANTE BANCARIO</span><h2>{selected.reference || 'Transferencia sin referencia'}</h2><p>{selected.sale.reference_code} · {selected.sale.customer?.name}</p></div><button onClick={() => setSelected(null)} disabled={saving}><i className="bi bi-x-lg" /></button></header>
-            <div className="bt-modal-body"><div className="bt-detail-grid"><article><span>Monto transferido</span><strong>{money(selected.amount)}</strong></article><article><span>Total de la venta</span><strong>{money(selected.sale.grand_total)}</strong></article><article><span>Fecha del pago</span><strong>{selected.payment_date}</strong></article><article><span>Sucursal / cajero</span><strong>{selected.sale.warehouse?.name}</strong><small>{selected.sale.cashier}</small></article></div>
-                <div className="bt-breakdown"><h3>Cómo se cobró la venta</h3>{selected.sale.payments.map((payment, index) => <div key={index}><span><i className={`bi ${payment.payment_type === 3 ? 'bi-bank' : 'bi-cash-stack'}`} /> {paymentNames[payment.payment_type]}{payment.reference ? <small>Ref. {payment.reference}</small> : null}</span><strong>{money(payment.amount)}</strong></div>)}</div>
-                {selected.duplicate_count > 1 && <div className="bt-warning"><i className="bi bi-exclamation-triangle" /><span><strong>Posible comprobante duplicado</strong>Esta referencia aparece en {selected.duplicate_count} movimientos de esta tienda. Verifica antes de conciliar.</span></div>}
-                {canReconcile && <form className="bt-review" onSubmit={saveReview}><h3>Conciliación</h3><div><label>Estado<select value={review.status} onChange={(e) => setReview({ ...review, status: e.target.value })}><option value="PENDING">Pendiente</option><option value="VERIFIED">Verificada</option><option value="OBSERVED">Observada</option></select></label><label>Nota<textarea value={review.note} onChange={(e) => setReview({ ...review, note: e.target.value })} placeholder="Detalle de la revisión (obligatorio si se observa)" /></label></div><button className="btn btn-primary" disabled={saving}>{saving ? 'Guardando...' : 'Guardar conciliación'}</button></form>}
+        {selectedRows.length > 0 && <div className="bt-selection-bar">
+            <span><b>{selectedRows.length}</b> {selectedRows.length === 1 ? 'seleccionada' : 'seleccionadas'} · {money(selectedAmount)}</span>
+            <button type="button" className="bt-btn-verify" disabled={busy === 'bulk'} onClick={() => verifyMany({ ids: selectedRows.map((row) => row.id) }, 'bulk')}><i className="bi bi-check-lg" /> {busy === 'bulk' ? 'Verificando…' : `Verificar seleccionadas (${selectedRows.length})`}</button>
+            <button type="button" className="bt-btn-ghost" onClick={() => setSelectedIds([])}>Quitar selección</button>
+        </div>}
+
+        {detail && createPortal(<div className="bt-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && setDetail(null)}><section className="bt-modal" role="dialog" aria-modal="true" aria-labelledby="bt-detail-title">
+            <header><div className="bt-modal-icon"><i className="bi bi-bank" /></div><div><span className={`bt-status ${(statuses[detail.reconciliation_status] || statuses.PENDING)[1]}`}>{(statuses[detail.reconciliation_status] || statuses.PENDING)[0]}</span><h2 id="bt-detail-title">{money(detail.amount)} · {timeLabel(detail.created_at)}</h2><p>{dayLabel(detail.payment_date)} · {detail.sale.reference_code} · {detail.sale.customer?.name || 'Sin cliente'}</p></div><button type="button" onClick={() => setDetail(null)} disabled={Boolean(busy)} aria-label="Cerrar"><i className="bi bi-x-lg" /></button></header>
+            <div className="bt-modal-body">
+                <div className="bt-detail-grid">
+                    <article><span>Referencia</span><strong>{detail.reference || 'Sin referencia'}</strong></article>
+                    <article><span>Total de la venta</span><strong>{money(detail.sale.grand_total)}</strong>{detail.sale.electronic_document && <small>Factura {detail.sale.electronic_document}</small>}</article>
+                    <article><span>Sucursal</span><strong>{detail.sale.warehouse?.name || '—'}</strong></article>
+                    <article><span>Cajero</span><strong>{detail.sale.cashier || '—'}</strong></article>
+                </div>
+                <div className="bt-breakdown"><h3>Cómo se cobró la venta</h3>{detail.sale.payments.map((payment, index) => <div key={index}><span><i className={`bi ${payment.payment_type === 3 ? 'bi-bank' : 'bi-cash-stack'}`} /> {paymentNames[payment.payment_type]}{payment.reference ? <small>Ref. {payment.reference}</small> : null}</span><strong>{money(payment.amount)}</strong></div>)}</div>
+                {detail.duplicate_count > 1 && <div className="bt-warning"><i className="bi bi-exclamation-triangle" /><span><strong>Referencia repetida</strong>Esta referencia y este monto aparecen en {detail.duplicate_count} cobros en menos de 30 días. Revisa en el banco que sean transferencias distintas.</span></div>}
+                {detail.reconciliation_status !== 'PENDING' && <div className="bt-review-info"><strong>{detail.reconciliation_status === 'VERIFIED' ? 'Verificada' : 'Observada'}{detail.reconciled_by ? ` por ${detail.reconciled_by}` : ''}</strong>{detail.reconciled_at && <small>{new Date(detail.reconciled_at).toLocaleString('es-EC')}</small>}{detail.reconciliation_note && <p>{detail.reconciliation_note}</p>}</div>}
+                {canReconcile && <div className="bt-modal-actions">
+                    {observing === detail.id
+                        ? <form className="bt-observe is-modal" onSubmit={(event) => saveObserve(event, detail)}>
+                            <input autoFocus value={observeNote} maxLength={1000} onChange={(event) => setObserveNote(event.target.value)} placeholder="¿Qué pasó? Ej. no aparece en el banco" />
+                            <button type="submit" className="bt-btn-warn" disabled={Boolean(busy)}>Observar</button>
+                            <button type="button" className="bt-btn-ghost" onClick={() => setObserving(null)}>Cancelar</button>
+                        </form>
+                        : <>
+                            {detail.reconciliation_status !== 'VERIFIED' && <button type="button" className={`bt-btn-verify${confirmDuplicate === detail.id ? ' is-confirm' : ''}`} disabled={Boolean(busy)} onClick={() => verify(detail)}><i className="bi bi-check-lg" /> {confirmDuplicate === detail.id ? 'Verificar igual' : 'Verificar'}</button>}
+                            {detail.reconciliation_status === 'PENDING' && <button type="button" className="bt-btn-ghost" disabled={Boolean(busy)} onClick={() => startObserve(detail)}>Observar</button>}
+                            {detail.reconciliation_status !== 'PENDING' && <button type="button" className="bt-btn-ghost" disabled={Boolean(busy)} onClick={() => setStatus(detail, 'PENDING')}>Reabrir</button>}
+                        </>}
+                </div>}
             </div>
         </section></div>, document.body)}
     </MasterLayout>;

@@ -32,14 +32,8 @@ class CreateSaleRequest extends FormRequest
         ]);
     }
 
-    public function withValidator($validator): void
-    {
-        $validator->after(function ($validator) {
-            foreach ((array) $this->input('payments', []) as $index => $payment) {
-                if ((int) ($payment['payment_type'] ?? 0) === 3 && trim((string) ($payment['reference'] ?? '')) === '') {
-                    $validator->errors()->add("payments.$index.reference", 'El número de comprobante es obligatorio para transferencias.');
-                }
-            }
-        });
-    }
+    // La referencia de una transferencia es opcional: el cajero puede poner
+    // los últimos dígitos del comprobante o el nombre de quien transfiere,
+    // y la revisión se hace por monto, hora y total del día en
+    // «Cobros por transferencia».
 }

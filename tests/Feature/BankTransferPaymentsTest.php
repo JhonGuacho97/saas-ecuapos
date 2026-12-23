@@ -56,7 +56,7 @@ class BankTransferPaymentsTest extends TestCase
             ->assertJsonFragment(['reference_code' => $sale->reference_code]);
     }
 
-    public function test_transfer_reference_is_required_and_reconciliation_is_audited(): void
+    public function test_transfer_reference_is_optional_and_reconciliation_is_audited(): void
     {
         [$store, $user, $sale] = $this->context('review');
         $payment = SalesPayment::create(['sale_id' => $sale->id, 'payment_date' => now()->toDateString(), 'payment_type' => SalesPayment::BANK_TRANSFER, 'amount' => 10, 'received_amount' => 10, 'reference' => 'REV-001']);
@@ -64,12 +64,13 @@ class BankTransferPaymentsTest extends TestCase
         Sanctum::actingAs($user, ['*']);
         $headers = ['X-Store-Id' => $store->id];
 
+        // Sin referencia también se puede cobrar por transferencia.
         $this->withHeaders($headers)->postJson("/api/sales/{$sale->id}/capture-payment", [
             'payment_date' => now()->toDateString(),
             'payment_type' => SalesPayment::BANK_TRANSFER,
             'amount' => 5,
-        ])->assertUnprocessable();
-        $this->assertSame(1, SalesPayment::where('sale_id', $sale->id)->count());
+        ])->assertSuccessful();
+        $this->assertSame(2, SalesPayment::where('sale_id', $sale->id)->count());
 
         $this->withHeaders($headers)->patchJson("/api/bank-transfer-payments/{$payment->id}/reconciliation", [
             'status' => SalesPayment::RECONCILIATION_OBSERVED,
@@ -89,6 +90,125 @@ class BankTransferPaymentsTest extends TestCase
         $this->assertNotNull($payment->fresh()->reconciled_at);
     }
 
+    public function test_tabs_and_daily_totals_only_count_pending_transfers(): void
+    {
+        [$store, $user, $sale] = $this->context('days');
+        $today = now('America/Guayaquil')->toDateString();
+        $yesterday = now('America/Guayaquil')->subDay()->toDateString();
+        $this->transfer($sale, 12.50, $today);
+        $this->transfer($sale, 8, $today);
+        $this->transfer($sale, 5, $yesterday);
+        $this->transfer($sale, 40, $yesterday, null, SalesPayment::RECONCILIATION_VERIFIED);
+
+        Sanctum::actingAs($user, ['*']);
+        $response = $this->withHeader('X-Store-Id', $store->id)
+            ->getJson('/api/bank-transfer-payments?status=PENDING&per_page=100')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('summary.pending', 3)
+            ->assertJsonPath('summary.verified', 1)
+            ->assertJsonPath('summary.all', 4)
+            ->assertJsonPath('summary.pending_amount', 25.5)
+            ->assertJsonPath('days.0.date', $today)
+            ->assertJsonPath('days.0.count', 2)
+            ->assertJsonPath('days.0.amount', 20.5)
+            ->assertJsonPath('days.1.date', $yesterday)
+            ->assertJsonPath('days.1.count', 1);
+        $this->assertCount(2, $response->json('days'));
+    }
+
+    public function test_a_whole_day_is_verified_only_if_it_did_not_change(): void
+    {
+        [$store, $user, $sale] = $this->context('bulk-day');
+        $day = now('America/Guayaquil')->toDateString();
+        $first = $this->transfer($sale, 12.50, $day);
+        $second = $this->transfer($sale, 8, $day);
+        $observed = $this->transfer($sale, 3, $day, null, SalesPayment::RECONCILIATION_OBSERVED);
+
+        Sanctum::actingAs($user, ['*']);
+        $headers = ['X-Store-Id' => $store->id];
+
+        // Lo que el usuario vio ya no coincide (llegó otra o cambió el total).
+        $this->withHeaders($headers)->patchJson('/api/bank-transfer-payments/reconciliation', [
+            'status' => SalesPayment::RECONCILIATION_VERIFIED, 'date' => $day, 'expected_count' => 1, 'expected_amount' => 12.50,
+        ])->assertStatus(409);
+        $this->assertSame(SalesPayment::RECONCILIATION_PENDING, $first->fresh()->reconciliation_status);
+
+        $this->withHeaders($headers)->patchJson('/api/bank-transfer-payments/reconciliation', [
+            'status' => SalesPayment::RECONCILIATION_VERIFIED, 'date' => $day, 'expected_count' => 2, 'expected_amount' => 20.50,
+        ])->assertOk()->assertJsonPath('message', '2 transferencias verificadas.');
+
+        $this->assertSame(SalesPayment::RECONCILIATION_VERIFIED, $first->fresh()->reconciliation_status);
+        $this->assertSame($user->id, (int) $second->fresh()->reconciled_by);
+        // La observada no se toca al verificar el día.
+        $this->assertSame(SalesPayment::RECONCILIATION_OBSERVED, $observed->fresh()->reconciliation_status);
+
+        // Deshacer: vuelven a «Por revisar».
+        $this->withHeaders($headers)->patchJson('/api/bank-transfer-payments/reconciliation', [
+            'status' => SalesPayment::RECONCILIATION_PENDING, 'ids' => [$first->id, $second->id],
+        ])->assertOk();
+        $this->assertNull($first->fresh()->reconciled_at);
+        $this->assertSame(SalesPayment::RECONCILIATION_PENDING, $second->fresh()->reconciliation_status);
+    }
+
+    public function test_bulk_verify_by_ids_cannot_touch_another_store(): void
+    {
+        [$store, $user, $sale] = $this->context('bulk-ids');
+        [, , $foreignSale] = $this->context('bulk-foreign');
+        $mine = $this->transfer($sale, 10, now()->toDateString());
+        $foreign = $this->transfer($foreignSale, 10, now()->toDateString());
+
+        Sanctum::actingAs($user, ['*']);
+        $this->withHeader('X-Store-Id', $store->id)->patchJson('/api/bank-transfer-payments/reconciliation', [
+            'status' => SalesPayment::RECONCILIATION_VERIFIED, 'ids' => [$mine->id, $foreign->id],
+        ])->assertUnprocessable();
+        $this->assertSame(SalesPayment::RECONCILIATION_PENDING, $mine->fresh()->reconciliation_status);
+        $this->assertSame(SalesPayment::RECONCILIATION_PENDING, $foreign->fresh()->reconciliation_status);
+
+        $this->withHeader('X-Store-Id', $store->id)->patchJson('/api/bank-transfer-payments/reconciliation', [
+            'status' => SalesPayment::RECONCILIATION_VERIFIED, 'ids' => [$mine->id],
+        ])->assertOk();
+        $this->assertSame(SalesPayment::RECONCILIATION_VERIFIED, $mine->fresh()->reconciliation_status);
+    }
+
+    public function test_short_references_and_different_amounts_are_not_duplicates(): void
+    {
+        [$store, $user, $sale] = $this->context('dups');
+        $day = now()->toDateString();
+        $short = $this->transfer($sale, 5, $day, '01');
+        $this->transfer($sale, 5, $day, '01');
+        $real = $this->transfer($sale, 15, $day, '884512');
+        $this->transfer($sale, 15, now()->subDays(3)->toDateString(), '884512');
+        $otherAmount = $this->transfer($sale, 9, $day, '770001');
+        $this->transfer($sale, 20, $day, '770001');
+        $old = $this->transfer($sale, 7, now()->subDays(90)->toDateString(), '993300');
+        $this->transfer($sale, 7, $day, '993300');
+
+        Sanctum::actingAs($user, ['*']);
+        $rows = collect($this->withHeader('X-Store-Id', $store->id)
+            ->getJson('/api/bank-transfer-payments?per_page=100')->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertSame(0, $rows[$short->id]['duplicate_count']);
+        $this->assertSame(2, $rows[$real->id]['duplicate_count']);
+        $this->assertSame(1, $rows[$otherAmount->id]['duplicate_count']);
+        $this->assertSame(1, $rows[$old->id]['duplicate_count']);
+
+        $ids = collect($this->withHeader('X-Store-Id', $store->id)
+            ->getJson('/api/bank-transfer-payments?reference_state=duplicate&per_page=100')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertContains($real->id, $ids);
+        $this->assertCount(2, $ids);
+    }
+
+    private function transfer(Sale $sale, float $amount, string $date, ?string $reference = null, string $status = SalesPayment::RECONCILIATION_PENDING): SalesPayment
+    {
+        return SalesPayment::create([
+            'sale_id' => $sale->id, 'payment_date' => $date, 'payment_type' => SalesPayment::BANK_TRANSFER,
+            'amount' => $amount, 'received_amount' => $amount, 'reference' => $reference,
+            'reconciliation_status' => $status,
+            'reconciliation_note' => $status === SalesPayment::RECONCILIATION_OBSERVED ? 'Falta en el banco' : null,
+        ]);
+    }
+
     private function context(string $label): array
     {
         return $this->transferContext($label);
@@ -102,6 +222,7 @@ class BankTransferPaymentsTest extends TestCase
         Sanctum::actingAs($user, ['*']);
         $this->withHeader('X-Store-Id', $store->id)->getJson('/api/bank-transfer-payments')->assertOk();
         $this->withHeader('X-Store-Id', $store->id)->patchJson("/api/bank-transfer-payments/{$payment->id}/reconciliation", ['status' => 'VERIFIED'])->assertStatus(402);
+        $this->withHeader('X-Store-Id', $store->id)->patchJson('/api/bank-transfer-payments/reconciliation', ['status' => 'VERIFIED', 'ids' => [$payment->id]])->assertStatus(402);
         $this->assertSame('PENDING', $payment->fresh()->reconciliation_status);
     }
 
