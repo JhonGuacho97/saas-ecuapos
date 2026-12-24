@@ -8,7 +8,10 @@ use App\Http\Requests\UpdateExpenseRequest;
 use App\Http\Resources\ExpenseCollection;
 use App\Http\Resources\ExpenseResource;
 use App\Models\Expense;
+use App\Models\ExpenseCategory;
+use App\Models\POSRegister;
 use App\Models\Warehouse;
+use Carbon\Carbon;
 use App\Repositories\ExpenseRepository;
 use App\Services\CashControlService;
 use Illuminate\Database\Eloquent\Builder;
@@ -42,14 +45,11 @@ class ExpenseAPIController extends AppBaseController
         if ($request->get('start_date') && $request->get('end_date')) {
             $expenses->whereBetween('date', [$request->get('start_date'), $request->get('end_date')]);
         }
-        $search = $request->filter['search'] ?? '';
-        $warehouse = (Warehouse::active()->where('name', 'LIKE', "%$search%")->get()->count() != 0);
-        if ($warehouse) {
-            $expenses->whereHas('warehouse', function (Builder $q) use ($search, $warehouse) {
-                if ($warehouse) {
-                    $q->where('name', 'LIKE', "%$search%");
-                }
-            });
+        // Antes solo buscaba por nombre de almacén: escribir «pago» o el
+        // nombre de una categoría no filtraba nada.
+        $search = trim((string) ($request->filter['search'] ?? ''));
+        if ($search !== '') {
+            $expenses->where(fn (Builder $q) => $this->applySearch($q, $search));
         }
         // Sin esto, el listado mezclaba gastos de TODAS las tiendas --
         // expenses no tiene store_id propio, se scopea vía warehouse_id
@@ -63,6 +63,171 @@ class ExpenseAPIController extends AppBaseController
         ExpenseResource::usingWithCollection();
 
         return new ExpenseCollection($expenses);
+    }
+
+    /**
+     * Listado de «Gastos»: un período (por defecto el mes actual), con
+     * filtro por categoría y búsqueda, más el total del período y cuánto
+     * se gastó en cada categoría.
+     */
+    public function overview(Request $request): JsonResponse
+    {
+        $request->validate([
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'expense_category_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $today = Carbon::now('America/Guayaquil');
+        $start = $request->filled('start_date') ? $request->date('start_date')->toDateString() : $today->copy()->startOfMonth()->toDateString();
+        $end = $request->filled('end_date') ? $request->date('end_date')->toDateString() : $today->copy()->endOfMonth()->toDateString();
+
+        $period = $this->scopedExpenses()->whereDate('date', '>=', $start)->whereDate('date', '<=', $end);
+        $search = trim((string) $request->input('search', ''));
+        if ($search !== '') {
+            $period->where(fn (Builder $q) => $this->applySearch($q, $search));
+        }
+
+        $byCategory = (clone $period)->toBase()
+            ->selectRaw('expense_category_id, COUNT(*) as count, SUM(amount) as amount')
+            ->groupBy('expense_category_id')
+            ->get()
+            ->keyBy('expense_category_id');
+
+        $filtered = clone $period;
+        if ($request->filled('expense_category_id')) {
+            $filtered->where('expense_category_id', $request->integer('expense_category_id'));
+        }
+
+        $page = (clone $filtered)->with(['expenseCategory', 'warehouse'])
+            ->orderByDesc('date')->orderByDesc('id')
+            ->paginate(100);
+
+        $categories = $this->storeCategories()->map(fn (ExpenseCategory $category) => [
+            'id' => $category->id,
+            'name' => $category->name,
+            'count' => (int) ($byCategory[$category->id]->count ?? 0),
+            'amount' => round((float) ($byCategory[$category->id]->amount ?? 0), 2),
+        ])->values();
+
+        return response()->json([
+            'data' => collect($page->items())->map(fn (Expense $expense) => $this->row($expense))->values(),
+            'summary' => [
+                'start_date' => $start,
+                'end_date' => $end,
+                'count' => (clone $filtered)->count(),
+                'amount' => round((float) (clone $filtered)->sum('amount'), 2),
+                'from_cash' => round((float) (clone $filtered)->where('paid_from_cash', true)->sum('amount'), 2),
+            ],
+            'categories' => $categories,
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
+        ]);
+    }
+
+    /**
+     * Lo que necesita el formulario para no preguntar de más: almacenes
+     * disponibles (y cuál usar por defecto), en cuáles hay una caja abierta
+     * del usuario, categorías ordenadas por uso y descripciones recientes.
+     */
+    public function formContext(): JsonResponse
+    {
+        $warehouses = Warehouse::query()->active()
+            ->when($this->currentStoreId(), fn ($q, $storeId) => $q->where('store_id', $storeId))
+            ->when(($restricted = $this->restrictedWarehouseId()) !== null, fn ($q) => $q->whereKey($restricted))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $cashControl = $this->cashControl;
+        $openCash = POSRegister::where('user_id', Auth::id())
+            ->whereIn('warehouse_id', $warehouses->pluck('id'))
+            ->whereNull('closed_at')
+            ->latest()
+            ->get()
+            ->unique('warehouse_id')
+            ->map(fn (POSRegister $session) => [
+                'warehouse_id' => $session->warehouse_id,
+                'balance' => round($cashControl->currentBalance($session), 2),
+            ])
+            ->values();
+
+        $default = $openCash->first()['warehouse_id']
+            ?? $this->defaultWarehouseForCurrentStore()?->id
+            ?? $warehouses->first()?->id;
+
+        $usage = $this->scopedExpenses()->toBase()
+            ->selectRaw('expense_category_id, COUNT(*) as count')
+            ->groupBy('expense_category_id')
+            ->pluck('count', 'expense_category_id');
+
+        $recentTitles = $this->scopedExpenses()
+            ->whereNotNull('title')->where('title', '<>', '')
+            ->orderByDesc('id')
+            ->limit(300)
+            ->get(['title', 'expense_category_id'])
+            ->unique(fn (Expense $expense) => mb_strtolower(trim($expense->title)).'|'.$expense->expense_category_id)
+            ->take(40)
+            ->map(fn (Expense $expense) => ['title' => trim($expense->title), 'expense_category_id' => $expense->expense_category_id])
+            ->values();
+
+        return response()->json([
+            'warehouses' => $warehouses,
+            'default_warehouse_id' => $default,
+            'open_cash' => $openCash,
+            'categories' => $this->storeCategories()->map(fn (ExpenseCategory $category) => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'count' => (int) ($usage[$category->id] ?? 0),
+            ])->values(),
+            'recent_titles' => $recentTitles,
+        ]);
+    }
+
+    private function scopedExpenses(): Builder
+    {
+        $query = Expense::query();
+        $this->scopeQueryToCurrentStore($query);
+        if (($restricted = $this->restrictedWarehouseId()) !== null) {
+            $query->where('warehouse_id', $restricted);
+        }
+
+        return $query;
+    }
+
+    private function storeCategories()
+    {
+        return ExpenseCategory::query()
+            ->when($this->currentStoreId(), fn ($q, $storeId) => $q->where('store_id', $storeId))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+    }
+
+    private function applySearch(Builder $query, string $search): void
+    {
+        $like = '%'.$search.'%';
+        $query->where('title', 'like', $like)
+            ->orWhere('reference_code', 'like', $like)
+            ->orWhere('details', 'like', $like)
+            ->orWhereHas('expenseCategory', fn (Builder $category) => $category->where('name', 'like', $like))
+            ->orWhereHas('warehouse', fn (Builder $warehouse) => $warehouse->where('name', 'like', $like));
+    }
+
+    private function row(Expense $expense): array
+    {
+        return [
+            'id' => $expense->id,
+            'date' => $expense->date?->toDateString(),
+            'created_at' => $expense->created_at,
+            'title' => $expense->title,
+            'details' => $expense->details,
+            'amount' => round((float) $expense->amount, 2),
+            'reference_code' => $expense->reference_code,
+            'paid_from_cash' => (bool) $expense->paid_from_cash,
+            'locked' => (bool) $expense->cash_movement_id,
+            'category' => $expense->expenseCategory ? ['id' => $expense->expenseCategory->id, 'name' => $expense->expenseCategory->name] : null,
+            'warehouse' => $expense->warehouse ? ['id' => $expense->warehouse->id, 'name' => $expense->warehouse->name] : null,
+        ];
     }
 
     public function store(CreateExpenseRequest $request): ExpenseResource
@@ -98,7 +263,8 @@ class ExpenseAPIController extends AppBaseController
         if ($existingExpense->cash_movement_id) {
             throw ValidationException::withMessages(['expense' => 'Un gasto pagado desde caja no puede editarse; debe registrarse una reversión.']);
         }
-        $input = $request->all();
+        // Editar nunca cambia de dónde salió el dinero ni el vínculo con caja.
+        $input = $request->except(['paid_from_cash', 'cash_movement_id', 'reference_code']);
         $expense = $this->expenseRepository->update($input, $id);
 
         return new ExpenseResource($expense);

@@ -1,184 +1,211 @@
-import React, { useEffect, useState } from "react";
-import { connect } from "react-redux";
-import dayjs from 'dayjs';
-import utc from 'dayjs/plugin/utc';
-import localizedFormat from 'dayjs/plugin/localizedFormat';
-import isoWeek from 'dayjs/plugin/isoWeek';
-import relativeTime from 'dayjs/plugin/relativeTime';
-dayjs.extend(utc);
-dayjs.extend(localizedFormat);
-dayjs.extend(isoWeek);
-dayjs.extend(relativeTime);
-import MasterLayout from "../MasterLayout";
-import { useNavigate } from "react-router-dom";
-import ReactDataTable from "../../shared/table/ReactDataTable";
-import { fetchExpenses } from "../../store/action/expenseAction";
-import DeleteExpense from "./DeleteExpense";
-import TabTitle from "../../shared/tab-title/TabTitle";
-import {
-    currencySymbolHandling,
-    getFormattedDate,
-    getFormattedMessage,
-    placeholderText,
-} from "../../shared/sharedMethod";
-import ActionButton from "../../shared/action-buttons/ActionButton";
-import { fetchFrontSetting } from "../../store/action/frontSettingAction";
-import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useDispatch, useSelector } from 'react-redux';
+import { Link, useNavigate } from 'react-router-dom';
+import MasterLayout from '../MasterLayout';
+import TabTitle from '../../shared/tab-title/TabTitle';
+import TopProgressBar from '../../shared/components/loaders/TopProgressBar';
+import apiConfig from '../../config/apiConfig';
+import { addToast } from '../../store/action/toastAction';
+import { toastType } from '../../constants';
+import useReadOnlyMode, { READ_ONLY_MESSAGE } from '../../hooks/useReadOnlyMode';
+import './expenses.scss';
 
-const Expenses = (props) => {
-    const {
-        fetchExpenses,
-        expenses,
-        totalRecord,
-        isLoading,
-        frontSetting,
-        fetchFrontSetting,
-        allConfigData,
-    } = props;
-    const [deleteModel, setDeleteModel] = useState(false);
-    const [isDelete, setIsDelete] = useState(null);
+const pad = (n) => String(n).padStart(2, '0');
+const isoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const monthStart = (date) => new Date(date.getFullYear(), date.getMonth(), 1);
+const monthEnd = (date) => new Date(date.getFullYear(), date.getMonth() + 1, 0);
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const monthLabel = (date) => capitalize(date.toLocaleDateString('es-EC', { month: 'long', year: 'numeric' }));
+const dayLabel = (iso) => {
+    const now = new Date();
+    const before = new Date(now);
+    before.setDate(now.getDate() - 1);
+    if (iso === isoDate(now)) return 'Hoy';
+    if (iso === isoDate(before)) return 'Ayer';
+    const [y, m, d] = String(iso).split('-').map(Number);
+    return capitalize(new Date(y, m - 1, d).toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' }));
+};
+
+const Expenses = () => {
+    const dispatch = useDispatch();
     const navigate = useNavigate();
+    const currency = useSelector((state) => state.frontSetting?.value?.currency_symbol || '$');
+    const [month, setMonth] = useState(() => monthStart(new Date()));
+    const [categoryId, setCategoryId] = useState('');
+    const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [page, setPage] = useState(1);
+    const [rows, setRows] = useState([]);
+    const [summary, setSummary] = useState({});
+    const [categories, setCategories] = useState([]);
+    const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
+    const [loading, setLoading] = useState(true);
+    const [detail, setDetail] = useState(null);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const requestVersion = useRef(0);
+    const readOnly = useReadOnlyMode();
+
+    const money = (value) => `${currency}${Number(value || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const isCurrentMonth = month.getTime() === monthStart(new Date()).getTime();
 
     useEffect(() => {
-        fetchFrontSetting();
-    }, []);
+        const timeout = window.setTimeout(() => { setDebouncedSearch(search.trim()); setPage(1); }, 300);
+        return () => window.clearTimeout(timeout);
+    }, [search]);
 
-    const onClickDeleteModel = (isDelete = null) => {
-        setDeleteModel(!deleteModel);
-        setIsDelete(isDelete);
+    const load = useCallback(async () => {
+        const version = ++requestVersion.current;
+        setLoading(true);
+        const params = new URLSearchParams({ start_date: isoDate(month), end_date: isoDate(monthEnd(month)), page: String(page) });
+        if (categoryId) params.set('expense_category_id', categoryId);
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        try {
+            const { data } = await apiConfig.get(`expenses/overview?${params.toString()}`);
+            if (version !== requestVersion.current) return;
+            setRows((current) => page > 1 ? [...current, ...(data.data || [])] : (data.data || []));
+            setSummary(data.summary || {});
+            setCategories(data.categories || []);
+            setMeta(data.meta || { current_page: 1, last_page: 1, total: 0 });
+        } catch (error) {
+            if (version !== requestVersion.current) return;
+            dispatch(addToast({ text: error?.response?.data?.message || 'No se pudieron cargar los gastos.', type: toastType.ERROR }));
+        } finally {
+            if (version === requestVersion.current) setLoading(false);
+        }
+    }, [dispatch, month, categoryId, debouncedSearch, page]);
+
+    useEffect(() => { load(); }, [load]);
+
+    useEffect(() => {
+        if (!detail) return undefined;
+        const old = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const close = (event) => event.key === 'Escape' && !deleting && setDetail(null);
+        document.addEventListener('keydown', close);
+        return () => { document.body.style.overflow = old; document.removeEventListener('keydown', close); };
+    }, [detail, deleting]);
+
+    const moveMonth = (delta) => { setMonth((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1)); setPage(1); };
+    const chooseCategory = (id) => { setCategoryId((current) => String(current) === String(id) ? '' : String(id)); setPage(1); };
+    const openDetail = (row) => { setDetail(row); setConfirmDelete(false); };
+
+    const groups = useMemo(() => {
+        const map = new Map();
+        rows.forEach((row) => {
+            if (!map.has(row.date)) map.set(row.date, []);
+            map.get(row.date).push(row);
+        });
+        return Array.from(map.entries()).map(([date, items]) => ({ date, items, total: items.reduce((sum, item) => sum + Number(item.amount || 0), 0) }));
+    }, [rows]);
+
+    const usedCategories = categories.filter((item) => item.count > 0 || String(item.id) === String(categoryId));
+    const hasFilters = Boolean(categoryId || debouncedSearch);
+
+    const remove = async () => {
+        setDeleting(true);
+        try {
+            await apiConfig.delete(`expenses/${detail.id}`);
+            dispatch(addToast({ text: 'Gasto eliminado.' }));
+            setDetail(null);
+            setPage(1);
+            await load();
+        } catch (error) {
+            dispatch(addToast({ text: error?.response?.data?.message || 'No se pudo eliminar el gasto.', type: toastType.ERROR }));
+        } finally { setDeleting(false); }
     };
 
-    const onChange = (filter) => {
-        fetchExpenses(filter, true);
-    };
+    return <MasterLayout>
+        <TabTitle title='Gastos' />
+        {loading && <TopProgressBar force />}
+        <div className='exp-page'>
+            <header className='exp-heading'>
+                <div>
+                    <h1>Gastos</h1>
+                    <p className='exp-summary'>
+                        <strong>{money(summary.amount)}</strong>
+                        <span>{summary.count || 0} {Number(summary.count) === 1 ? 'gasto' : 'gastos'}{hasFilters ? ' con este filtro' : ''}</span>
+                        {Number(summary.from_cash) > 0 && <span className='exp-muted'>· {money(summary.from_cash)} desde caja</span>}
+                    </p>
+                </div>
+                {!readOnly && <Link className='exp-btn-primary' to='/app/expenses/create'><i className='bi bi-plus-lg' /> Nuevo gasto</Link>}
+            </header>
 
-    const goToEditProduct = (item) => {
-        navigate(`/app/expenses/edit/${item.id}`);
-    };
+            <div className='exp-toolbar'>
+                <div className='exp-month' role='group' aria-label='Mes'>
+                    <button type='button' onClick={() => moveMonth(-1)} aria-label='Mes anterior'><i className='bi bi-chevron-left' /></button>
+                    <span>{monthLabel(month)}</span>
+                    <button type='button' onClick={() => moveMonth(1)} disabled={isCurrentMonth} aria-label='Mes siguiente'><i className='bi bi-chevron-right' /></button>
+                </div>
+                <label className='exp-search'>
+                    <i className='bi bi-search' />
+                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder='Buscar descripción, categoría o código' aria-label='Buscar gastos' />
+                </label>
+            </div>
 
-    const currencySymbol =
-        frontSetting &&
-        frontSetting.value &&
-        frontSetting.value.currency_symbol;
+            {usedCategories.length > 0 && <div className='exp-chips' role='group' aria-label='Filtrar por categoría'>
+                <button type='button' className={!categoryId ? 'is-active' : ''} onClick={() => { setCategoryId(''); setPage(1); }}>Todas</button>
+                {usedCategories.map((item) => <button type='button' key={item.id} className={String(categoryId) === String(item.id) ? 'is-active' : ''} onClick={() => chooseCategory(item.id)}>
+                    {item.name}<span>{money(item.amount)}</span>
+                </button>)}
+            </div>}
 
-    const itemsValue =
-        currencySymbol &&
-        expenses.length >= 0 &&
-        expenses.map((expense) => ({
-            date: getFormattedDate(
-                expense.attributes.date,
-                allConfigData && allConfigData
-            ),
-            time: dayjs(expense.attributes.created_at).format("LT"),
-            reference_code: expense.attributes.reference_code,
-            title: expense.attributes.title,
-            warehouse_name: expense.attributes.warehouse_name,
-            expense_category_name: expense.attributes.expense_category_name,
-            amount: expense.attributes.amount,
-            details: expense.attributes.details,
-            id: expense.id,
-            currency: currencySymbol,
-        }));
+            <section className='exp-list'>
+                {!loading && rows.length === 0 && <div className='exp-empty'>
+                    <i className='bi bi-receipt' />
+                    <strong>{hasFilters ? 'No hay gastos con este filtro' : `No hay gastos en ${monthLabel(month).toLowerCase()}`}</strong>
+                    <span>{hasFilters ? 'Prueba con otra categoría o búsqueda.' : 'Cuando registres uno, aparecerá aquí.'}</span>
+                    {!hasFilters && !readOnly && <Link className='exp-btn-ghost' to='/app/expenses/create'><i className='bi bi-plus-lg' /> Registrar un gasto</Link>}
+                </div>}
 
-    const columns = [
-        {
-            name: getFormattedMessage("dashboard.recentSales.reference.label"),
-            sortField: "reference_code",
-            sortable: true,
-            cell: (row) => {
-                return (
-                    <span className="badge bg-light-danger">
-                        <span>{row.reference_code}</span>
-                    </span>
-                );
-            },
-        },
-        {
-            name: getFormattedMessage("expense.input.title.label"),
-            selector: (row) => row.title,
-            sortField: "title",
-            sortable: false,
-        },
-        {
-            name: getFormattedMessage("warehouse.title"),
-            selector: (row) => row.warehouse_name,
-            sortField: "warehouse_name",
-            sortable: false,
-        },
-        {
-            name: getFormattedMessage("expense-category.title"),
-            selector: (row) => row.expense_category_name,
-            sortField: "expense_category_name",
-            sortable: false,
-        },
-        {
-            name: getFormattedMessage("expense.input.amount.label"),
-            selector: (row) =>
-                currencySymbolHandling(allConfigData, row.currency, row.amount),
-            sortField: "amount",
-            sortable: true,
-        },
-        {
-            name: getFormattedMessage(
-                "globally.react-table.column.created-date.label"
-            ),
-            selector: (row) => row.date,
-            sortField: "created_at",
-            sortable: true,
-            cell: (row) => {
-                return (
-                    <span className="badge bg-light-info">
-                        <div className="mb-1">{row.time}</div>
-                        {row.date}
-                    </span>
-                );
-            },
-        },
-        {
-            name: getFormattedMessage("react-data-table.action.column.label"),
-            right: true,
-            ignoreRowClick: true,
-            allowOverflow: true,
-            button: true,
-            cell: (row) => (
-                <ActionButton
-                    item={row}
-                    goToEditProduct={goToEditProduct}
-                    isEditMode={true}
-                    onClickDeleteModel={onClickDeleteModel}
-                />
-            ),
-        },
-    ];
+                {groups.map((group) => <div key={group.date} className='exp-day'>
+                    <header><span>{dayLabel(group.date)}</span><span>{money(group.total)}</span></header>
+                    {group.items.map((row) => {
+                        const showTitle = row.title && row.title.trim().toLowerCase() !== String(row.category?.name || '').trim().toLowerCase();
+                        return <button type='button' key={row.id} className='exp-row' onClick={() => openDetail(row)}>
+                            <span className='exp-row-main'>
+                                <strong>{row.category?.name || 'Sin categoría'}</strong>
+                                {showTitle && <small>{row.title}</small>}
+                            </span>
+                            <span className={`exp-source${row.paid_from_cash ? ' is-cash' : ''}`}>
+                                <i className={`bi ${row.paid_from_cash ? 'bi-cash-stack' : 'bi-credit-card'}`} />{row.paid_from_cash ? 'Caja' : 'Otro medio'}
+                            </span>
+                            <span className='exp-row-amount'>{money(row.amount)}</span>
+                        </button>;
+                    })}
+                </div>)}
 
-    return (
-        <MasterLayout>
-            <TopProgressBar />
-            <TabTitle title={placeholderText("expenses.title")} />
-            <ReactDataTable
-                columns={columns}
-                items={itemsValue}
-                onChange={onChange}
-                isLoading={isLoading}
-                ButtonValue={getFormattedMessage("expense.create.title")}
-                totalRows={totalRecord}
-                to="#/app/expenses/create"
-            />
-            <DeleteExpense
-                onClickDeleteModel={onClickDeleteModel}
-                deleteModel={deleteModel}
-                onDelete={isDelete}
-            />
-        </MasterLayout>
-    );
+                {meta.current_page < meta.last_page && <button type='button' className='exp-more' disabled={loading} onClick={() => setPage((current) => current + 1)}>
+                    {loading ? 'Cargando…' : `Ver más (${rows.length} de ${meta.total})`}
+                </button>}
+            </section>
+        </div>
+
+        {detail && createPortal(<div className='exp-modal-backdrop' onMouseDown={(event) => event.target === event.currentTarget && !deleting && setDetail(null)}>
+            <section className='exp-modal' role='dialog' aria-modal='true' aria-labelledby='exp-detail-title'>
+                <header>
+                    <div><span>{detail.category?.name || 'Gasto'}</span><h2 id='exp-detail-title'>{money(detail.amount)}</h2></div>
+                    <button type='button' onClick={() => setDetail(null)} disabled={deleting} aria-label='Cerrar'><i className='bi bi-x-lg' /></button>
+                </header>
+                <dl>
+                    <div><dt>Descripción</dt><dd>{detail.title || '—'}</dd></div>
+                    <div><dt>Fecha</dt><dd>{dayLabel(detail.date)}</dd></div>
+                    <div><dt>Pagado con</dt><dd>{detail.paid_from_cash ? 'Dinero de la caja' : 'Otro medio'}</dd></div>
+                    <div><dt>Almacén</dt><dd>{detail.warehouse?.name || '—'}</dd></div>
+                    <div><dt>Código</dt><dd>{detail.reference_code || '—'}</dd></div>
+                    {detail.details && <div className='is-wide'><dt>Nota</dt><dd>{detail.details}</dd></div>}
+                </dl>
+                {readOnly
+                    ? <div className='exp-locked-note'><i className='bi bi-lock' /><span>{READ_ONLY_MESSAGE}</span></div>
+                    : detail.locked
+                    ? <div className='exp-locked-note'><i className='bi bi-lock' /><span>Se pagó desde la caja y ya está en el libro de caja, por eso no se puede editar ni eliminar. Si hubo un error, registra una reversión en <Link to='/app/cash-control'>Caja</Link>.</span></div>
+                    : confirmDelete
+                        ? <div className='exp-confirm'><span>¿Eliminar este gasto de {money(detail.amount)}? No se puede deshacer.</span><div><button type='button' className='exp-btn-danger' disabled={deleting} onClick={remove}>{deleting ? 'Eliminando…' : 'Sí, eliminar'}</button><button type='button' className='exp-btn-ghost' disabled={deleting} onClick={() => setConfirmDelete(false)}>No</button></div></div>
+                        : <footer><button type='button' className='exp-btn-primary' onClick={() => navigate(`/app/expenses/edit/${detail.id}`)}><i className='bi bi-pencil' /> Editar</button><button type='button' className='exp-btn-ghost is-danger' onClick={() => setConfirmDelete(true)}><i className='bi bi-trash' /> Eliminar</button></footer>}
+            </section>
+        </div>, document.body)}
+    </MasterLayout>;
 };
 
-const mapStateToProps = (state) => {
-    const { expenses, totalRecord, isLoading, frontSetting, allConfigData } =
-        state;
-    return { expenses, totalRecord, isLoading, frontSetting, allConfigData };
-};
-
-export default connect(mapStateToProps, { fetchExpenses, fetchFrontSetting })(
-    Expenses
-);
+export default Expenses;
