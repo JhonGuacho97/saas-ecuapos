@@ -44,6 +44,8 @@ const Expenses = () => {
     const [detail, setDetail] = useState(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [voiding, setVoiding] = useState(false);
+    const [voidReason, setVoidReason] = useState('');
     const requestVersion = useRef(0);
     const readOnly = useReadOnlyMode();
 
@@ -89,7 +91,7 @@ const Expenses = () => {
 
     const moveMonth = (delta) => { setMonth((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1)); setPage(1); };
     const chooseCategory = (id) => { setCategoryId((current) => String(current) === String(id) ? '' : String(id)); setPage(1); };
-    const openDetail = (row) => { setDetail(row); setConfirmDelete(false); };
+    const openDetail = (row) => { setDetail(row); setConfirmDelete(false); setVoiding(false); setVoidReason(''); };
 
     const groups = useMemo(() => {
         const map = new Map();
@@ -97,11 +99,29 @@ const Expenses = () => {
             if (!map.has(row.date)) map.set(row.date, []);
             map.get(row.date).push(row);
         });
-        return Array.from(map.entries()).map(([date, items]) => ({ date, items, total: items.reduce((sum, item) => sum + Number(item.amount || 0), 0) }));
+        return Array.from(map.entries()).map(([date, items]) => ({ date, items, total: items.reduce((sum, item) => sum + (item.voided ? 0 : Number(item.amount || 0)), 0) }));
     }, [rows]);
 
     const usedCategories = categories.filter((item) => item.count > 0 || String(item.id) === String(categoryId));
     const hasFilters = Boolean(categoryId || debouncedSearch);
+
+    const voidExpense = async () => {
+        if (voidReason.trim().length < 3) {
+            dispatch(addToast({ text: 'Escribe por qué se anula el gasto.', type: toastType.ERROR }));
+            return;
+        }
+        setDeleting(true);
+        try {
+            await apiConfig.post(`expenses/${detail.id}/void`, { reason: voidReason.trim() });
+            dispatch(addToast({ text: detail.cash_session_open ? 'Gasto anulado: el dinero volvió a la caja.' : 'Gasto anulado.' }));
+            setDetail(null);
+            setPage(1);
+            await load();
+        } catch (error) {
+            const errors = error?.response?.data?.errors;
+            dispatch(addToast({ text: errors ? Object.values(errors).flat()[0] : (error?.response?.data?.message || 'No se pudo anular el gasto.'), type: toastType.ERROR }));
+        } finally { setDeleting(false); }
+    };
 
     const remove = async () => {
         setDeleting(true);
@@ -163,14 +183,16 @@ const Expenses = () => {
                     <header><span>{dayLabel(group.date)}</span><span>{money(group.total)}</span></header>
                     {group.items.map((row) => {
                         const showTitle = row.title && row.title.trim().toLowerCase() !== String(row.category?.name || '').trim().toLowerCase();
-                        return <button type='button' key={row.id} className='exp-row' onClick={() => openDetail(row)}>
+                        return <button type='button' key={row.id} className={`exp-row${row.voided ? ' is-voided' : ''}`} onClick={() => openDetail(row)}>
                             <span className='exp-row-main'>
                                 <strong>{row.category?.name || 'Sin categoría'}</strong>
                                 {showTitle && <small>{row.title}</small>}
                             </span>
-                            <span className={`exp-source${row.paid_from_cash ? ' is-cash' : ''}`}>
-                                <i className={`bi ${row.paid_from_cash ? 'bi-cash-stack' : 'bi-credit-card'}`} />{row.paid_from_cash ? 'Caja' : 'Otro medio'}
-                            </span>
+                            {row.voided
+                                ? <span className='exp-source is-voided'><i className='bi bi-slash-circle' />Anulado</span>
+                                : <span className={`exp-source${row.paid_from_cash ? ' is-cash' : ''}`}>
+                                    <i className={`bi ${row.paid_from_cash ? 'bi-cash-stack' : 'bi-credit-card'}`} />{row.paid_from_cash ? 'Caja' : 'Otro medio'}
+                                </span>}
                             <span className='exp-row-amount'>{money(row.amount)}</span>
                         </button>;
                     })}
@@ -195,11 +217,18 @@ const Expenses = () => {
                     <div><dt>Almacén</dt><dd>{detail.warehouse?.name || '—'}</dd></div>
                     <div><dt>Código</dt><dd>{detail.reference_code || '—'}</dd></div>
                     {detail.details && <div className='is-wide'><dt>Nota</dt><dd>{detail.details}</dd></div>}
+                    {detail.voided && <div className='is-wide'><dt>Anulado</dt><dd>{detail.void_reason || 'Sin motivo'}</dd></div>}
                 </dl>
                 {readOnly
                     ? <div className='exp-locked-note'><i className='bi bi-lock' /><span>{READ_ONLY_MESSAGE}</span></div>
+                    : detail.voided
+                    ? <div className='exp-locked-note'><i className='bi bi-slash-circle' /><span>Este gasto está anulado: no cuenta en el total ni en Pérdidas y ganancias.</span></div>
                     : detail.locked
-                    ? <div className='exp-locked-note'><i className='bi bi-lock' /><span>Se pagó desde la caja y ya está en el libro de caja, por eso no se puede editar ni eliminar. Si hubo un error, registra una reversión en <Link to='/app/cash-control'>Caja</Link>.</span></div>
+                    ? (voiding
+                        ? <div className='exp-confirm'><span>{detail.cash_session_open ? `El gasto se anula y los ${money(detail.amount)} vuelven a la caja abierta.` : 'La caja de ese día ya cerró: solo se anula el gasto, la caja no cambia.'}</span>
+                            <input className='exp-input exp-void-reason' autoFocus maxLength={255} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} placeholder='¿Por qué se anula? Ej. era un depósito al banco' />
+                            <div><button type='button' className='exp-btn-danger' disabled={deleting} onClick={voidExpense}>{deleting ? 'Anulando…' : 'Sí, anular'}</button><button type='button' className='exp-btn-ghost' disabled={deleting} onClick={() => setVoiding(false)}>No</button></div></div>
+                        : <div className='exp-locked-note'><i className='bi bi-lock' /><span>Se pagó desde la caja, por eso no se edita. Si hubo un error, anúlalo: {detail.cash_session_open ? 'el dinero vuelve a la caja.' : 'la caja de ese día ya cerró y no cambia.'} <button type='button' className='exp-inline-danger' onClick={() => setVoiding(true)}>Anular gasto</button></span></div>)
                     : confirmDelete
                         ? <div className='exp-confirm'><span>¿Eliminar este gasto de {money(detail.amount)}? No se puede deshacer.</span><div><button type='button' className='exp-btn-danger' disabled={deleting} onClick={remove}>{deleting ? 'Eliminando…' : 'Sí, eliminar'}</button><button type='button' className='exp-btn-ghost' disabled={deleting} onClick={() => setConfirmDelete(false)}>No</button></div></div>
                         : <footer><button type='button' className='exp-btn-primary' onClick={() => navigate(`/app/expenses/edit/${detail.id}`)}><i className='bi bi-pencil' /> Editar</button><button type='button' className='exp-btn-ghost is-danger' onClick={() => setConfirmDelete(true)}><i className='bi bi-trash' /> Eliminar</button></footer>}

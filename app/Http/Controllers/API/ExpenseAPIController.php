@@ -101,7 +101,9 @@ class ExpenseAPIController extends AppBaseController
             $filtered->where('expense_category_id', $request->integer('expense_category_id'));
         }
 
-        $page = (clone $filtered)->with(['expenseCategory', 'warehouse'])
+        // Los anulados se listan (en gris) pero no suman en ningún total.
+        $page = (clone $filtered)->withVoided()->with(['expenseCategory', 'warehouse', 'cashMovement.session:id,closed_at'])
+            ->withExists(['cashMovement as cash_reversed' => fn (Builder $movement) => $movement->whereHas('reversal')])
             ->orderByDesc('date')->orderByDesc('id')
             ->paginate(100);
 
@@ -225,6 +227,14 @@ class ExpenseAPIController extends AppBaseController
             'reference_code' => $expense->reference_code,
             'paid_from_cash' => (bool) $expense->paid_from_cash,
             'locked' => (bool) $expense->cash_movement_id,
+            'voided' => $expense->isVoided(),
+            'voided_at' => $expense->voided_at,
+            'void_reason' => $expense->void_reason,
+            // Al anular, ¿el dinero vuelve a una caja abierta o la caja ya cerró?
+            'cash_session_open' => $expense->cash_movement_id
+                && ! ($expense->cash_reversed ?? false)
+                && $expense->cashMovement?->session
+                && ! $expense->cashMovement->session->closed_at,
             'category' => $expense->expenseCategory ? ['id' => $expense->expenseCategory->id, 'name' => $expense->expenseCategory->name] : null,
             'warehouse' => $expense->warehouse ? ['id' => $expense->warehouse->id, 'name' => $expense->warehouse->name] : null,
         ];
@@ -247,7 +257,7 @@ class ExpenseAPIController extends AppBaseController
 
     public function show($id): ExpenseResource
     {
-        $expense = $this->expenseRepository->find($id);
+        $expense = Expense::withVoided()->findOrFail($id);
         $this->authorizeWarehouseAccess($expense->warehouse_id);
 
         return new ExpenseResource($expense);
@@ -268,6 +278,28 @@ class ExpenseAPIController extends AppBaseController
         $expense = $this->expenseRepository->update($input, $id);
 
         return new ExpenseResource($expense);
+    }
+
+    /**
+     * Anular un gasto pagado desde caja: si la caja sigue abierta el dinero
+     * vuelve a ella; si ya cerró, solo se anula el gasto.
+     */
+    public function voidExpense(Request $request, $id): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:255']], [
+            'reason.required' => 'Escribe por qué se anula el gasto.',
+            'reason.min' => 'Escribe por qué se anula el gasto.',
+        ]);
+        $expense = Expense::withVoided()->findOrFail($id);
+        $this->authorizeWarehouseAccess($expense->warehouse_id);
+        $storeId = (int) Warehouse::whereKey($expense->warehouse_id)->value('store_id');
+        if ($this->currentStoreId() && $storeId !== (int) $this->currentStoreId()) {
+            abort(404);
+        }
+
+        $expense = $this->cashControl->voidExpense($expense, $data['reason'], Auth::id(), $storeId);
+
+        return $this->sendResponse(['id' => $expense->id, 'voided_at' => $expense->voided_at], 'Gasto anulado.');
     }
 
     public function destroy($id): JsonResponse

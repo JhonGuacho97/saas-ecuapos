@@ -5,7 +5,11 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\AppBaseController;
 use App\Models\CashMovement;
 use App\Models\CashRegister;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Models\POSRegister;
+use App\Models\SaleReturn;
+use App\Models\SalesPayment;
 use App\Models\Warehouse;
 use App\Services\CashControlService;
 use Illuminate\Http\Request;
@@ -105,26 +109,144 @@ class CashControlAPIController extends AppBaseController
             'warehouses' => $canManageRegisters
                 ? Warehouse::where('store_id', $storeId)->active()->orderBy('name')->get(['id', 'name'])
                 : [],
+            // «Gasto» desde Caja: categorías ordenadas por uso.
+            'expense_categories' => $canExpense ? $this->expenseCategories($storeId) : [],
+            'can_create_expense_category' => $canExpense && $user->can('manage_expense_categories'),
         ], 'Cash control retrieved successfully.');
     }
 
     public function movements(Request $request)
     {
         $session = $this->currentSession();
-        $query = $session->movements();
-        $summary = [
-            'manual_income' => (float) (clone $query)->where('type', 'MANUAL_INCOME')->sum('amount'),
-            'total_out' => (float) (clone $query)->where('direction', 'OUT')->sum('amount'),
-        ];
         $perPage = max(1, min((int) $request->input('per_page', 10), 100));
-        $movements = $query->with(['user:id,first_name,last_name', 'approvedBy:id,first_name,last_name'])
+        $movements = $session->movements()->with(['user:id,first_name,last_name', 'approvedBy:id,first_name,last_name'])
             ->withExists('reversal')
             ->latest()->paginate($perPage);
 
         $payload = $movements->toArray();
-        $payload['summary'] = $summary;
+        $payload['data'] = $this->withLinks(collect($payload['data']));
+        $payload['summary'] = $this->turnSummary($session);
 
         return response()->json($payload);
+    }
+
+    /**
+     * Gasto pagado con el efectivo del turno: queda en Gastos (y en
+     * Pérdidas y ganancias) y descuenta la caja, en un solo paso.
+     */
+    public function storeExpense(Request $request)
+    {
+        $user = Auth::user();
+        if (! $user->can('manage_cash_control') && ! $user->can('create_cash_expense')) {
+            abort(403, 'No tienes permiso para registrar gastos desde caja.');
+        }
+        $storeId = (int) $this->currentStoreId();
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999.99'],
+            'expense_category_id' => ['required', 'integer', Rule::exists('expense_categories', 'id')->where('store_id', $storeId)],
+            'title' => ['nullable', 'string', 'max:255'],
+        ], [
+            'amount.gt' => 'El monto debe ser mayor a cero.',
+            'expense_category_id.required' => 'Elige en qué se gastó.',
+            'expense_category_id.exists' => 'Esa categoría no es de esta tienda.',
+        ]);
+        $title = trim((string) ($data['title'] ?? ''));
+        $data['title'] = $title !== '' ? $title : ExpenseCategory::whereKey($data['expense_category_id'])->value('name');
+
+        $expense = $this->cashControl->recordCashExpense($this->currentSession(), $data, Auth::id(), $storeId);
+
+        return $this->sendResponse([
+            'id' => $expense->id,
+            'reference_code' => $expense->reference_code,
+            'amount' => (float) $expense->amount,
+        ], 'Gasto registrado y descontado de la caja.');
+    }
+
+    /**
+     * Resumen del turno que cuadra a la vista:
+     * fondo + ventas en efectivo + otros ingresos − salidas = esperado.
+     * Un movimiento revertido y su reversión se cancelan entre sí, así que
+     * no inflan ni las entradas ni las salidas.
+     */
+    private function turnSummary(POSRegister $session): array
+    {
+        $movements = $session->movements()->where('type', '!=', CashMovement::OPENING)
+            ->get(['id', 'type', 'direction', 'amount', 'reversed_movement_id']);
+        $ids = $movements->pluck('id')->flip();
+        $paired = $movements->where('type', CashMovement::REVERSAL)->pluck('reversed_movement_id')
+            ->filter(fn ($id) => isset($ids[$id]))->flip();
+
+        $sales = $income = $out = 0.0;
+        $reversed = 0;
+        foreach ($movements as $movement) {
+            if (isset($paired[$movement->id])) {
+                $reversed++;
+                continue;
+            }
+            if ($movement->type === CashMovement::REVERSAL && isset($ids[$movement->reversed_movement_id])) {
+                continue;
+            }
+            $amount = (float) $movement->amount;
+            if ($movement->direction === CashMovement::OUT) {
+                $out += $amount;
+            } elseif ($movement->type === CashMovement::SALE_PAYMENT) {
+                $sales += $amount;
+            } else {
+                $income += $amount;
+            }
+        }
+
+        return [
+            'opening_cash' => round((float) $session->cash_in_hand, 2),
+            'cash_sales' => round($sales, 2),
+            'other_income' => round($income, 2),
+            'total_out' => round($out, 2),
+            'expected_cash' => round($this->cashControl->currentBalance($session), 2),
+            'reversed_count' => $reversed,
+        ];
+    }
+
+    /** A qué venta o gasto pertenece cada movimiento, para enlazarlo. */
+    private function withLinks($rows)
+    {
+        $paymentIds = $rows->where('type', CashMovement::SALE_PAYMENT)->where('source_type', SalesPayment::class)->pluck('source_id')->filter();
+        $returnIds = $rows->where('type', CashMovement::CASH_REFUND)->where('source_type', SaleReturn::class)->pluck('source_id')->filter();
+        $paymentSales = $paymentIds->isEmpty() ? collect() : SalesPayment::whereIn('id', $paymentIds)->pluck('sale_id', 'id');
+        $returnSales = $returnIds->isEmpty() ? collect() : SaleReturn::whereIn('id', $returnIds)->pluck('sale_id', 'id');
+        $expenses = Expense::withVoided()->whereIn('cash_movement_id', $rows->pluck('id'))
+            ->get(['id', 'cash_movement_id', 'reference_code', 'voided_at'])->keyBy('cash_movement_id');
+
+        return $rows->map(function (array $row) use ($paymentSales, $returnSales, $expenses) {
+            $row['sale_id'] = match ($row['type']) {
+                CashMovement::SALE_PAYMENT => $paymentSales[$row['source_id']] ?? null,
+                CashMovement::CASH_REFUND => $returnSales[$row['source_id']] ?? null,
+                default => null,
+            };
+            $expense = $expenses[$row['id']] ?? null;
+            $row['expense'] = $expense ? [
+                'id' => $expense->id,
+                'reference_code' => $expense->reference_code,
+                'voided' => $expense->voided_at !== null,
+            ] : null;
+
+            return $row;
+        })->values();
+    }
+
+    private function expenseCategories(int $storeId)
+    {
+        $usage = Expense::query()->join('warehouses', 'warehouses.id', '=', 'expenses.warehouse_id')
+            ->where('warehouses.store_id', $storeId)
+            ->selectRaw('expenses.expense_category_id, COUNT(*) as total')
+            ->groupBy('expenses.expense_category_id')
+            ->pluck('total', 'expense_category_id');
+
+        return ExpenseCategory::where('store_id', $storeId)->orderBy('name')->get(['id', 'name'])
+            ->map(fn (ExpenseCategory $category) => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'count' => (int) ($usage[$category->id] ?? 0),
+            ])->values();
     }
 
     public function supervisedMovements(Request $request, POSRegister $session)

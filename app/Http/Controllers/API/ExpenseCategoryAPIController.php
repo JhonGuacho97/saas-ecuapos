@@ -74,11 +74,8 @@ class ExpenseCategoryAPIController extends AppBaseController
     public function destroy($id): JsonResponse
     {
         $this->authorizeStoreOwnership($this->expenseCategoryRepository->find($id));
-        $expenseModels = [
-            Expense::class,
-        ];
-        $result = canDelete($expenseModels, 'expense_category_id', $id);
-        if ($result) {
+        // También cuentan los gastos anulados: se conservan para la auditoría.
+        if (Expense::withVoided()->where('expense_category_id', $id)->exists()) {
             return $this->sendError('Expense category can\'t be deleted.');
         }
         $this->expenseCategoryRepository->delete($id);

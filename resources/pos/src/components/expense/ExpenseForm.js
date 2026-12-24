@@ -70,7 +70,7 @@ const ExpenseForm = ({ expenseId }) => {
                     const response = await apiConfig.get(`expenses/${expenseId}`);
                     const attributes = response.data?.data?.attributes || {};
                     if (!active) return;
-                    setLocked(Boolean(attributes.cash_movement_id));
+                    setLocked(Boolean(attributes.cash_movement_id || attributes.voided_at));
                     setAmount(attributes.amount != null ? String(Number(attributes.amount)).replace('.', ',') : '');
                     setCategory(attributes.expense_category_id ? { value: attributes.expense_category_id, label: attributes.expense_category_name } : null);
                     setTitle(attributes.title === attributes.expense_category_name ? '' : (attributes.title || ''));

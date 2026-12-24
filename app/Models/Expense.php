@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Traits\HasJsonResourcefulData;
 use App\Models\Concerns\BelongsToStoreThroughWarehouse;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
@@ -55,6 +56,9 @@ class Expense extends BaseModel
         'reference_code',
         'details',
         'title',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
 
     public static $rules = [
@@ -69,7 +73,27 @@ class Expense extends BaseModel
     public $casts = [
         'date' => 'date',
         'paid_from_cash' => 'boolean',
+        'voided_at' => 'datetime',
     ];
+
+    /**
+     * Un gasto anulado no cuenta en ningún total (Pérdidas y ganancias,
+     * inicio, reportes, Excel). Solo se ve donde se pide con withVoided().
+     */
+    protected static function booted(): void
+    {
+        static::addGlobalScope('not_voided', fn (Builder $query) => $query->whereNull($query->qualifyColumn('voided_at')));
+    }
+
+    public function scopeWithVoided(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope('not_voided');
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->voided_at !== null;
+    }
 
     public function prepareLinks(): array
     {
@@ -93,6 +117,8 @@ class Expense extends BaseModel
             'expense_category_name' => $this->expenseCategory->name,
             'title' => $this->title,
             'created_at' => $this->created_at,
+            'voided_at' => $this->voided_at,
+            'void_reason' => $this->void_reason,
         ];
 
         return $fields;
@@ -101,6 +127,11 @@ class Expense extends BaseModel
     public function warehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class, 'warehouse_id', 'id');
+    }
+
+    public function cashMovement(): BelongsTo
+    {
+        return $this->belongsTo(CashMovement::class, 'cash_movement_id');
     }
 
     public function expenseCategory(): BelongsTo

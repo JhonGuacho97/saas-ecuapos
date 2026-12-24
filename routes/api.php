@@ -511,6 +511,7 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
     Route::middleware('permission:manage_expenses')->group(function () {
         Route::get('expenses/overview', [ExpenseAPIController::class, 'overview']);
         Route::get('expenses/form-context', [ExpenseAPIController::class, 'formContext']);
+        Route::post('expenses/{expense}/void', [ExpenseAPIController::class, 'voidExpense']);
         Route::resource('expenses', ExpenseAPIController::class);
     });
 
@@ -753,6 +754,8 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
         Route::get('sessions/{session}/movements', [CashControlAPIController::class, 'supervisedMovements'])
             ->middleware('permission:manage_cash_control|view_cash_supervision');
         Route::post('movements', [CashControlAPIController::class, 'storeMovement']);
+        Route::post('expenses', [CashControlAPIController::class, 'storeExpense'])
+            ->middleware('permission:manage_cash_control|create_cash_expense');
         Route::post('movements/{cashMovement}/reverse', [CashControlAPIController::class, 'reverse'])
             ->middleware('permission:reverse_cash_movement');
         Route::post('transfers', [CashControlAPIController::class, 'transfer'])

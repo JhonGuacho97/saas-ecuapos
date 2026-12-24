@@ -7,12 +7,21 @@ import apiConfig from '../../config/apiConfig';
 import { useDispatch, useSelector } from 'react-redux';
 import { addToast } from '../../store/action/toastAction';
 import { toastType } from '../../constants';
+import ChipPicker from '../../shared/components/chip-picker/ChipPicker';
 import './cash-control.scss';
 
 const movementLabels = {
-    OPENING: 'Apertura', MANUAL_INCOME: 'Ingreso manual', MANUAL_EXPENSE: 'Egreso manual', WITHDRAWAL: 'Retiro',
+    OPENING: 'Apertura', MANUAL_INCOME: 'Ingreso', MANUAL_EXPENSE: 'Egreso manual', WITHDRAWAL: 'Retiro / depósito',
     SALE_PAYMENT: 'Venta en efectivo', EXPENSE_PAYMENT: 'Gasto desde caja',
     CASH_REFUND: 'Reembolso en efectivo', REVERSAL: 'Reversión', TRANSFER_IN: 'Transferencia recibida', TRANSFER_OUT: 'Transferencia enviada',
+};
+// Las ventas se corrigen desde la venta; aquí no se revierten.
+const notReversible = ['OPENING', 'REVERSAL', 'TRANSFER_IN', 'TRANSFER_OUT', 'SALE_PAYMENT', 'CASH_REFUND'];
+const emptySummary = { openingCash: 0, cashSales: 0, otherIncome: 0, totalOut: 0, reversedCount: 0 };
+const formCopy = {
+    EXPENSE: { icon: 'bi-receipt', title: 'Gasto pagado con la caja', help: 'Se descuenta de la caja y queda en Gastos, así cuenta en Pérdidas y ganancias.', button: 'Registrar gasto' },
+    MANUAL_INCOME: { icon: 'bi-box-arrow-in-down', title: 'Ingreso de efectivo', help: 'Dinero que entra a la caja y no es una venta (por ejemplo, cambio o sencillo).', button: 'Registrar ingreso' },
+    WITHDRAWAL: { icon: 'bi-bank', title: 'Retiro o depósito al banco', help: 'Dinero que sale de la caja pero sigue siendo del negocio. No es un gasto y no baja la utilidad.', button: 'Registrar retiro' },
 };
 
 const CashControl = () => {
@@ -23,13 +32,14 @@ const CashControl = () => {
     const [movementLoading, setMovementLoading] = useState(false);
     const [movementPage, setMovementPage] = useState(1);
     const [movementMeta, setMovementMeta] = useState({ currentPage: 1, lastPage: 1, from: 0, to: 0, total: 0 });
-    const [movementSummary, setMovementSummary] = useState({ manualIncome: 0, totalOut: 0 });
+    const [movementSummary, setMovementSummary] = useState(emptySummary);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [showForm, setShowForm] = useState(false);
     const [showTransfer, setShowTransfer] = useState(false);
     const [reversing, setReversing] = useState(null);
     const [form, setForm] = useState({ type: 'MANUAL_INCOME', amount: '', description: '', reference: '' });
+    const [expenseCategory, setExpenseCategory] = useState(null);
     const [transferForm, setTransferForm] = useState({ target_pos_register_id: '', amount: '', description: '', reference: '' });
     const [reversalReason, setReversalReason] = useState('');
     const [activeTab, setActiveTab] = useState('turn');
@@ -61,10 +71,11 @@ const CashControl = () => {
     const canViewClosures = overview?.capabilities?.view_cash_closures === true;
     const canManageRegisters = overview?.capabilities?.manage_cash_registers === true;
     const movementOptions = useMemo(() => [
-        canIncome && { value: 'MANUAL_INCOME', label: 'Ingreso manual' },
-        canExpense && { value: 'MANUAL_EXPENSE', label: 'Egreso manual' },
-        canWithdraw && { value: 'WITHDRAWAL', label: 'Retiro de efectivo' },
+        canExpense && { value: 'EXPENSE', label: 'Gasto', icon: 'bi-receipt' },
+        canIncome && { value: 'MANUAL_INCOME', label: 'Ingreso', icon: 'bi-box-arrow-in-down' },
+        canWithdraw && { value: 'WITHDRAWAL', label: 'Retiro / depósito', icon: 'bi-bank' },
     ].filter(Boolean), [canIncome, canExpense, canWithdraw]);
+    const expenseOptions = useMemo(() => (overview?.expense_categories || []).map((item) => ({ value: item.id, label: item.name, count: item.count })), [overview]);
     const availableTabs = useMemo(() => [
         canViewOwn && ['turn', 'bi-wallet2', 'Mi turno'],
         canSupervise && ['supervision', 'bi-activity', 'Supervisión'],
@@ -86,8 +97,11 @@ const CashControl = () => {
                 total: result.total || 0,
             });
             setMovementSummary({
-                manualIncome: Number(result.summary?.manual_income || 0),
+                openingCash: Number(result.summary?.opening_cash || 0),
+                cashSales: Number(result.summary?.cash_sales || 0),
+                otherIncome: Number(result.summary?.other_income || 0),
                 totalOut: Number(result.summary?.total_out || 0),
+                reversedCount: Number(result.summary?.reversed_count || 0),
             });
             setMovementPage(result.current_page || 1);
         } catch (error) {
@@ -104,12 +118,12 @@ const CashControl = () => {
             const nextOverview = overviewResponse.data.data;
             setOverview(nextOverview);
             if (nextOverview.session) {
-                await loadMovements(1);
+                await loadMovements(1, true);
             } else {
                 setMovements([]);
                 setMovementPage(1);
                 setMovementMeta({ currentPage: 1, lastPage: 1, from: 0, to: 0, total: 0 });
-                setMovementSummary({ manualIncome: 0, totalOut: 0 });
+                setMovementSummary(emptySummary);
             }
         } catch (error) {
             dispatch(addToast({ text: error?.response?.data?.message || 'No se pudo cargar el control de caja.', type: toastType.ERROR }));
@@ -236,13 +250,45 @@ const CashControl = () => {
         return errors ? Object.values(errors).flat()[0] : (error?.response?.data?.message || fallback);
     };
 
+    const openForm = (type) => {
+        if (showForm && form.type === type) { setShowForm(false); return; }
+        setForm({ type, amount: '', description: '', reference: '' });
+        setExpenseCategory(null);
+        setShowForm(true);
+        setShowTransfer(false);
+    };
+
+    const createExpenseCategory = async (name) => {
+        const formData = new FormData();
+        formData.append('name', name);
+        let created;
+        try {
+            const { data } = await apiConfig.post('expense-categories', formData);
+            created = { value: Number(data.data.id), label: data.data.attributes.name, count: 0 };
+        } catch (error) {
+            throw new Error(apiError(error, 'No se pudo crear la categoría.'));
+        }
+        setOverview((current) => ({ ...current, expense_categories: [...(current?.expense_categories || []), { id: created.value, name: created.label, count: 0 }] }));
+        return created;
+    };
+
     const submitMovement = async (event) => {
         event.preventDefault();
+        if (form.type === 'EXPENSE' && !expenseCategory) {
+            dispatch(addToast({ text: 'Elige en qué se gastó.', type: toastType.ERROR }));
+            return;
+        }
         setSaving(true);
         try {
-            await apiConfig.post('cash-control/movements', form);
-            dispatch(addToast({ text: 'Movimiento de caja registrado correctamente.' }));
-            setForm({ type: movementOptions[0]?.value || 'MANUAL_INCOME', amount: '', description: '', reference: '' });
+            if (form.type === 'EXPENSE') {
+                await apiConfig.post('cash-control/expenses', { amount: form.amount, expense_category_id: expenseCategory.value, title: form.description });
+                dispatch(addToast({ text: 'Gasto registrado: se descontó de la caja y ya está en Gastos.' }));
+            } else {
+                await apiConfig.post('cash-control/movements', form);
+                dispatch(addToast({ text: form.type === 'WITHDRAWAL' ? 'Retiro registrado.' : 'Ingreso registrado.' }));
+            }
+            setForm({ type: form.type, amount: '', description: '', reference: '' });
+            setExpenseCategory(null);
             setShowForm(false);
             await loadData();
         } catch (error) {
@@ -324,8 +370,9 @@ const CashControl = () => {
     };
 
     const session = overview?.session;
-    const totalIn = movementSummary.manualIncome;
-    const totalOut = movementSummary.totalOut;
+    const money = (value) => `${currency}${Number(value || 0).toFixed(2)}`;
+    const copy = formCopy[form.type] || formCopy.MANUAL_INCOME;
+    const reversingExpense = reversing?.expense && !reversing.expense.voided ? reversing.expense : null;
 
     return (
         <>
@@ -335,7 +382,7 @@ const CashControl = () => {
             <div className="cash-control-v2">
                 <header className="cash-control-heading">
                     <div><span>TESORERÍA OPERATIVA</span><h1>Control de cajas</h1><p>Supervisa el efectivo y registra cada entrada o salida del turno.</p></div>
-                    {activeTab === 'turn' && session && <div className="cash-heading-actions">{canTransfer && <button className="btn btn-light" disabled={!overview?.active_sessions?.length} onClick={() => { setShowTransfer(!showTransfer); setShowForm(false); }}><i className="bi bi-arrow-left-right" /> Transferir</button>}{movementOptions.length > 0 && <button className="btn btn-primary" onClick={() => { setShowForm(!showForm); setShowTransfer(false); }}><i className="bi bi-plus-lg" /> Nuevo movimiento</button>}</div>}
+                    {activeTab === 'turn' && session && <div className="cash-heading-actions">{canTransfer && <button className="btn btn-light" disabled={!overview?.active_sessions?.length} onClick={() => { setShowTransfer(!showTransfer); setShowForm(false); }}><i className="bi bi-arrow-left-right" /> Transferir</button>}{movementOptions.map((option) => <button key={option.value} className={`btn ${showForm && form.type === option.value ? 'btn-primary' : 'btn-light'}`} onClick={() => openForm(option.value)}><i className={`bi ${option.icon}`} /> {option.label}</button>)}</div>}
                 </header>
 
                 <nav className="cash-tabs">
@@ -353,20 +400,25 @@ const CashControl = () => {
                             <div className="cash-balance"><span>Efectivo esperado en caja</span><strong>{currency}{Number(session.expected_cash).toFixed(2)}</strong></div>
                         </section>
                         <div className="cash-metrics">
-                            <div><span>Fondo inicial</span><strong>{currency}{Number(session.opening_cash).toFixed(2)}</strong></div>
-                            <div className="is-income"><span>Ingresos manuales</span><strong>+{currency}{totalIn.toFixed(2)}</strong></div>
-                            <div className="is-expense"><span>Egresos y retiros</span><strong>-{currency}{totalOut.toFixed(2)}</strong></div>
+                            <div><span>Fondo inicial</span><strong>{money(session.opening_cash)}</strong></div>
+                            <div className="is-income"><span>Ventas en efectivo</span><strong>+{money(movementSummary.cashSales)}</strong></div>
+                            <div className="is-income"><span>Otros ingresos</span><strong>+{money(movementSummary.otherIncome)}</strong></div>
+                            <div className="is-expense"><span>Gastos y retiros</span><strong>-{money(movementSummary.totalOut)}</strong></div>
                         </div>
+                        <p className="cash-formula">Fondo + ventas + ingresos − gastos y retiros = <strong>{money(session.expected_cash)}</strong> esperado{movementSummary.reversedCount > 0 ? ` · ${movementSummary.reversedCount} ${movementSummary.reversedCount === 1 ? 'movimiento revertido no cuenta' : 'movimientos revertidos no cuentan'}` : ''}</p>
 
                         {showForm && <form className="cash-movement-form" onSubmit={submitMovement}>
-                            <div className="cash-section-title"><div><i className="bi bi-arrow-left-right" /></div><span><strong>Registrar movimiento</strong><small>El movimiento quedará asociado a tu sesión activa.</small></span></div>
-                            <div className="cash-form-grid">
-                                <label>Tipo<select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-                                <label>Monto<div className="cash-amount-input"><span>{currency}</span><input required min="0.01" step="0.01" type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div></label>
-                                <label>Referencia<input maxLength="100" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} placeholder="Opcional" /></label>
-                                <label className="cash-description">Descripción<textarea required maxLength="1000" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Explica el motivo del movimiento" /></label>
-                            </div>
-                            <div className="cash-form-actions"><button type="button" className="btn btn-light" onClick={() => setShowForm(false)}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Guardando...' : 'Registrar movimiento'}</button></div>
+                            <div className="cash-section-title"><div><i className={`bi ${copy.icon}`} /></div><span><strong>{copy.title}</strong><small>{copy.help}</small></span></div>
+                            {form.type === 'EXPENSE' ? <div className="cash-form-grid cash-expense-grid">
+                                <label>Monto<div className="cash-amount-input"><span>{currency}</span><input required autoFocus min="0.01" step="0.01" type="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div></label>
+                                <div className="cash-expense-category"><span>¿En qué?</span><ChipPicker options={expenseOptions} value={expenseCategory} onChange={setExpenseCategory} onCreate={overview?.can_create_expense_category ? createExpenseCategory : undefined} limit={8} searchPlaceholder="Buscar categoría" createLabel="Nueva categoría" emptyText="Todavía no hay categorías de gastos." ariaLabel="Categoría del gasto" /></div>
+                                <label className="cash-description">Descripción <small>(opcional)</small><input maxLength="255" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={expenseCategory ? `Si lo dejas vacío, queda «${expenseCategory.label}»` : 'Ej. almuerzo, fundas, pasaje…'} /></label>
+                            </div> : <div className="cash-form-grid">
+                                <label>Monto<div className="cash-amount-input"><span>{currency}</span><input required autoFocus min="0.01" step="0.01" type="number" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></div></label>
+                                <label>Referencia<input maxLength="100" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} placeholder={form.type === 'WITHDRAWAL' ? 'Opcional, ej. n.º de depósito' : 'Opcional'} /></label>
+                                <label className="cash-description">Motivo<textarea required maxLength="1000" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={form.type === 'WITHDRAWAL' ? 'Ej. depósito en la cuenta del banco' : 'Ej. sencillo para cambio'} /></label>
+                            </div>}
+                            <div className="cash-form-actions"><button type="button" className="btn btn-light" onClick={() => setShowForm(false)}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Guardando...' : copy.button}</button></div>
                         </form>}
 
                         {showTransfer && <form className="cash-movement-form" onSubmit={submitTransfer}>
@@ -381,7 +433,7 @@ const CashControl = () => {
                         </form>}
 
                         {reversing && <form className="cash-reversal-form" onSubmit={submitReversal}>
-                            <div><strong>Revertir {movementLabels[reversing.type] || reversing.type}</strong><small>Se conservará el asiento original y se registrará el contramovimiento por {currency}{Number(reversing.amount).toFixed(2)}.</small></div>
+                            <div><strong>Revertir {movementLabels[reversing.type] || reversing.type}</strong><small>Se conservará el asiento original y se registrará el contramovimiento por {currency}{Number(reversing.amount).toFixed(2)}.{reversingExpense ? ` El gasto ${reversingExpense.reference_code} quedará anulado y dejará de restar en Pérdidas y ganancias.` : ''}</small></div>
                             <textarea required minLength="5" maxLength="1000" value={reversalReason} onChange={(e) => setReversalReason(e.target.value)} placeholder="Motivo obligatorio de la reversión" />
                             <div><button type="button" className="btn btn-light" onClick={() => { setReversing(null); setReversalReason(''); }}>Cancelar</button><button className="btn btn-danger" disabled={saving}>{saving ? 'Revirtiendo...' : 'Confirmar reversión'}</button></div>
                         </form>}
@@ -389,7 +441,7 @@ const CashControl = () => {
                         <section className="cash-ledger">
                             <div className="cash-section-title"><div><i className="bi bi-clock-history" /></div><span><strong>Movimientos del turno</strong><small>Historial ordenado desde el más reciente.</small></span></div>
                             <div className="table-responsive"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Detalle</th><th>Referencia</th><th className="text-end">Monto</th><th /></tr></thead><tbody>
-                                {!movementLoading && movements.map((item) => <tr key={item.id}><td>{new Date(item.created_at).toLocaleString('es-EC')}</td><td><span className={`cash-type is-${item.direction.toLowerCase()}`}>{movementLabels[item.type] || item.type}</span></td><td>{item.description || '—'}{item.reversal_reason && <small className="cash-reason">Motivo: {item.reversal_reason}</small>}</td><td>{item.reference || '—'}</td><td className={`text-end cash-value is-${item.direction.toLowerCase()}`}>{item.direction === 'IN' ? '+' : '-'}{currency}{Number(item.amount).toFixed(2)}</td><td className="text-end">{canReverse && !['OPENING', 'REVERSAL', 'TRANSFER_IN', 'TRANSFER_OUT'].includes(item.type) && !item.reversal_exists && <button className="cash-reverse-button" title="Revertir movimiento" onClick={() => { setReversing(item); setReversalReason(''); }}><i className="bi bi-arrow-counterclockwise" /></button>}</td></tr>)}
+                                {!movementLoading && movements.map((item) => <tr key={item.id} className={item.reversal_exists ? 'is-reversed' : ''}><td>{new Date(item.created_at).toLocaleString('es-EC')}</td><td><span className={`cash-type is-${item.direction.toLowerCase()}`}>{movementLabels[item.type] || item.type}</span>{item.reversal_exists && <span className="cash-tag">Revertido</span>}</td><td><span className="cash-desc">{item.description || '—'}</span>{item.reversal_reason && <small className="cash-reason">Motivo: {item.reversal_reason}</small>}{item.expense && <small className="cash-reason">Gasto {item.expense.reference_code}{item.expense.voided ? ' · anulado' : ''}</small>}</td><td>{item.reference || '—'}</td><td className={`text-end cash-value is-${item.direction.toLowerCase()}`}>{item.direction === 'IN' ? '+' : '-'}{currency}{Number(item.amount).toFixed(2)}</td><td className="text-end">{item.sale_id && <a className="cash-link" href={`#/app/sales/detail/${item.sale_id}`} title="Las ventas se corrigen desde la venta">Ver venta</a>}{canReverse && !notReversible.includes(item.type) && !item.reversal_exists && <button className="cash-reverse-button" title="Revertir movimiento" onClick={() => { setReversing(item); setReversalReason(''); }}><i className="bi bi-arrow-counterclockwise" /></button>}</td></tr>)}
                                 {!movementLoading && !movements.length && <tr><td colSpan="6" className="cash-no-data">No hay movimientos registrados.</td></tr>}
                                 {movementLoading && <tr><td colSpan="6" className="cash-no-data">Cargando movimientos...</td></tr>}
                             </tbody></table></div>

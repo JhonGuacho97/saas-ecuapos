@@ -7,7 +7,9 @@ use App\Models\POSRegister;
 use App\Models\SaleReturn;
 use App\Models\SalesPayment;
 use App\Models\Expense;
+use App\Models\Setting;
 use App\Models\Warehouse;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -327,6 +329,12 @@ class CashControlService
             if (in_array($original->type, [CashMovement::OPENING, CashMovement::REVERSAL, CashMovement::TRANSFER_IN, CashMovement::TRANSFER_OUT], true)) {
                 throw ValidationException::withMessages(['movement' => 'Este movimiento no admite reversión.']);
             }
+            // Revertir aquí dejaría la venta como cobrada en efectivo aunque la
+            // caja diga lo contrario. Corrigiendo desde la venta, la caja se
+            // ajusta sola y ambas quedan iguales.
+            if (in_array($original->type, [CashMovement::SALE_PAYMENT, CashMovement::CASH_REFUND], true)) {
+                throw ValidationException::withMessages(['movement' => 'Los cobros y devoluciones de ventas se corrigen desde la venta (editar el pago o registrar una devolución); así la venta y la caja quedan iguales.']);
+            }
             if (CashMovement::where('reversed_movement_id', $original->id)->exists()) {
                 throw ValidationException::withMessages(['movement' => 'Este movimiento ya fue revertido.']);
             }
@@ -337,7 +345,7 @@ class CashControlService
                 throw ValidationException::withMessages(['movement' => 'No hay efectivo suficiente para revertir este ingreso.']);
             }
 
-            return CashMovement::create([
+            $reversal = CashMovement::create([
                 'pos_register_id' => $session->id,
                 'cash_register_id' => $session->cash_register_id,
                 'store_id' => $storeId,
@@ -354,7 +362,88 @@ class CashControlService
                 'reversal_reason' => $reason,
                 'metadata' => ['original_type' => $original->type],
             ]);
+
+            // Si esa salida pagó un gasto, el gasto ya no existe: queda anulado
+            // y deja de restar en Pérdidas y ganancias.
+            Expense::withVoided()->where('cash_movement_id', $original->id)->whereNull('voided_at')
+                ->update([
+                    'voided_at' => now(),
+                    'voided_by' => $approverId,
+                    'void_reason' => mb_substr('Revertido en caja: '.$reason, 0, 255),
+                ]);
+
+            return $reversal;
         });
+    }
+
+    /**
+     * Anula un gasto desde Gastos. Si se pagó desde una caja que sigue
+     * abierta, el dinero vuelve a esa caja; si la caja ya cerró, solo se
+     * anula el gasto (el cierre ya contado no cambia).
+     */
+    public function voidExpense(Expense $expense, string $reason, int $userId, int $storeId): Expense
+    {
+        return DB::transaction(function () use ($expense, $reason, $userId, $storeId) {
+            $locked = Expense::withVoided()->lockForUpdate()->findOrFail($expense->id);
+            if ($locked->isVoided()) {
+                throw ValidationException::withMessages(['expense' => 'Este gasto ya está anulado.']);
+            }
+
+            $movement = $locked->cash_movement_id ? CashMovement::with('session')->find($locked->cash_movement_id) : null;
+            $alreadyReversed = $movement && CashMovement::where('reversed_movement_id', $movement->id)->exists();
+            if ($movement && ! $alreadyReversed && $movement->session && ! $movement->session->closed_at) {
+                $this->reverseMovement($movement, 'Gasto anulado: '.$reason, $userId, $storeId);
+
+                return $locked->fresh();
+            }
+
+            $locked->update([
+                'voided_at' => now(),
+                'voided_by' => $userId,
+                'void_reason' => mb_substr($reason, 0, 255),
+            ]);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * «Gasto» desde Caja: crea el gasto (para que cuente en Pérdidas y
+     * ganancias) y descuenta el efectivo de la sesión abierta.
+     */
+    public function recordCashExpense(POSRegister $session, array $data, int $userId, int $storeId): Expense
+    {
+        return DB::transaction(function () use ($session, $data, $userId, $storeId) {
+            $lockedSession = POSRegister::query()->lockForUpdate()->findOrFail($session->id);
+            if ($lockedSession->closed_at || (int) $lockedSession->user_id !== $userId) {
+                throw ValidationException::withMessages(['session' => 'Debes tener la caja abierta para registrar un gasto.']);
+            }
+
+            $expense = Expense::create([
+                'date' => Carbon::now('America/Guayaquil')->toDateString(),
+                'warehouse_id' => $lockedSession->warehouse_id,
+                'expense_category_id' => $data['expense_category_id'],
+                'amount' => round((float) $data['amount'], 2),
+                'title' => $data['title'],
+                'details' => $data['details'] ?? null,
+                'paid_from_cash' => true,
+            ]);
+            $expense->update(['reference_code' => self::expenseCode($storeId).'_11'.$expense->id]);
+            $this->recordExpense($expense, $userId, $storeId);
+
+            return $expense->fresh();
+        });
+    }
+
+    /** Prefijo de código de gasto de la tienda (GA, EX...), también sin request. */
+    public static function expenseCode(?int $storeId): string
+    {
+        $value = Setting::where('key', 'expense_code')
+            ->where(fn ($query) => $query->whereNull('store_id')->when($storeId, fn ($q) => $q->orWhere('store_id', $storeId)))
+            ->orderByDesc('store_id')
+            ->value('value');
+
+        return $value ?: 'GA';
     }
 
     public function transfer(POSRegister $source, int $targetSessionId, float $amount, string $description, ?string $reference, int $userId, int $storeId): array
