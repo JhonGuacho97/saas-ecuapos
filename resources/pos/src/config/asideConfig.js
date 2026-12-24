@@ -12,6 +12,7 @@ import {
     faFileInvoiceDollar,
     faCashRegister,
     faMoneyBills,
+    faWallet,
     faBoxesStacked,
     faLayerGroup,
     faClipboardList,
@@ -178,6 +179,14 @@ export default [
             { title: "expenses.title", name: "expenses", to: "/app/expenses", permission: Permissions.MANAGE_EXPENSES },
             { title: "sidebar.item.categories", name: "expense categories", to: "/app/expense-categories", permission: Permissions.MANAGE_EXPENSES_CATEGORIES },
         ],
+    },
+    {
+        title: "sidebar.item.finances",
+        name: "finances",
+        fontIcon: <FontAwesomeIcon icon={faWallet} />,
+        to: "/app/finances",
+        class: "d-flex",
+        permission: Permissions.MANAGE_FINANCES,
     },
 
     { groupHeader: true, title: "sidebar.group.products" },

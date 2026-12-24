@@ -829,6 +829,8 @@
     "sidebar.item.electronic-documents": "Electronic documents",
     "sidebar.item.credit-notes": "Credit notes",
     "sidebar.item.cash-control": "Cash register",
+    "role.permission.manage_finances": "Finanzas: cuentas de banco y billetera",
+    "sidebar.item.finances": "Finanzas",
     "sidebar.item.products": "Products",
     "sidebar.item.product-kits": "Product kits",
     "sidebar.item.print-barcode": "Print labels",

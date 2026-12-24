@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Expense;
+use App\Models\FinanceMovement;
 use App\Models\Purchase;
 use App\Models\PurchaseReturn;
 use App\Models\Sale;
@@ -75,7 +76,15 @@ class ProfitLossReportService
         $costOfGoodsSold = round($saleCost - $returnCost, 2);
         $grossProfit = round($netSales - $costOfGoodsSold, 2);
         $expenseTotal = round((float) $expenses->sum('amount'), 2);
-        $netProfit = round($grossProfit - $expenseTotal, 2);
+        // «Otros ingresos» de Finanzas (intereses, etc.) son de toda la tienda:
+        // no se reparten por almacén, así que solo cuentan sin filtro de almacén.
+        $otherIncomeRows = $warehouseId ? collect() : FinanceMovement::query()->active()
+            ->where('type', FinanceMovement::OTHER_INCOME)
+            ->whereBetween('date', [$start, $end])
+            ->when($storeId, fn ($query) => $query->where('store_id', $storeId))
+            ->get(['date', 'amount']);
+        $otherIncome = round((float) $otherIncomeRows->sum('amount'), 2);
+        $netProfit = round($grossProfit - $expenseTotal + $otherIncome, 2);
         $transactionCount = $sales->count();
 
         $paymentsReceived = round((float) SalesPayment::whereBetween('payment_date', [$start, $end])
@@ -105,6 +114,7 @@ class ProfitLossReportService
             'gross_profit' => $grossProfit,
             'gross_margin_percent' => $this->margin($grossProfit, $netSales),
             'expenses' => $expenseTotal,
+            'other_income' => $otherIncome,
             'net_profit' => $netProfit,
             'net_margin_percent' => $this->margin($netProfit, $netSales),
             'transactions' => $transactionCount,
@@ -122,7 +132,7 @@ class ProfitLossReportService
         ];
 
         if ($withDetails) {
-            $data['trend'] = $this->trend($start, $end, $sales, $returns, $expenses);
+            $data['trend'] = $this->trend($start, $end, $sales, $returns, $expenses, $otherIncomeRows);
             $data['expense_breakdown'] = $this->expenseBreakdown($expenses);
             $data['product_profitability'] = $this->productProfitability($sales, $returns);
             $data['category_profitability'] = $this->categoryProfitability($data['product_profitability']);
@@ -132,7 +142,7 @@ class ProfitLossReportService
         return $data;
     }
 
-    private function trend(string $start, string $end, Collection $sales, Collection $returns, Collection $expenses): array
+    private function trend(string $start, string $end, Collection $sales, Collection $returns, Collection $expenses, ?Collection $otherIncome = null): array
     {
         $days = Carbon::parse($start)->diffInDays(Carbon::parse($end)) + 1;
         $granularity = $days <= 31 ? 'daily' : ($days <= 120 ? 'weekly' : 'monthly');
@@ -166,6 +176,10 @@ class ProfitLossReportService
             $key = $bucket($expense->date);
             $rows[$key]['expenses'] = ($rows[$key]['expenses'] ?? 0) + (float) $expense->amount;
         }
+        foreach ($otherIncome ?? [] as $income) {
+            $key = $bucket($income->date);
+            $rows[$key]['other_income'] = ($rows[$key]['other_income'] ?? 0) + (float) $income->amount;
+        }
 
         $keys = collect(array_keys($rows))->sort()->values();
         return [
@@ -173,7 +187,7 @@ class ProfitLossReportService
             'labels' => $keys->all(),
             'net_sales' => $keys->map(fn ($key) => round($rows[$key]['net_sales'] ?? 0, 2))->all(),
             'gross_profit' => $keys->map(fn ($key) => round(($rows[$key]['net_sales'] ?? 0) - ($rows[$key]['cost'] ?? 0), 2))->all(),
-            'net_profit' => $keys->map(fn ($key) => round(($rows[$key]['net_sales'] ?? 0) - ($rows[$key]['cost'] ?? 0) - ($rows[$key]['expenses'] ?? 0), 2))->all(),
+            'net_profit' => $keys->map(fn ($key) => round(($rows[$key]['net_sales'] ?? 0) - ($rows[$key]['cost'] ?? 0) - ($rows[$key]['expenses'] ?? 0) + ($rows[$key]['other_income'] ?? 0), 2))->all(),
         ];
     }
 

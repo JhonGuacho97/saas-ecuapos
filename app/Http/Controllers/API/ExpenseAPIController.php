@@ -9,11 +9,14 @@ use App\Http\Resources\ExpenseCollection;
 use App\Http\Resources\ExpenseResource;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
+use App\Models\FinanceAccount;
+use App\Models\FinanceMovement;
 use App\Models\POSRegister;
 use App\Models\Warehouse;
 use Carbon\Carbon;
 use App\Repositories\ExpenseRepository;
 use App\Services\CashControlService;
+use App\Services\FinanceService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +33,7 @@ class ExpenseAPIController extends AppBaseController
     /** @var ExpenseRepository */
     private $expenseRepository;
 
-    public function __construct(ExpenseRepository $expenseRepository, private readonly CashControlService $cashControl)
+    public function __construct(ExpenseRepository $expenseRepository, private readonly CashControlService $cashControl, private readonly FinanceService $finance)
     {
         $this->expenseRepository = $expenseRepository;
     }
@@ -102,7 +105,7 @@ class ExpenseAPIController extends AppBaseController
         }
 
         // Los anulados se listan (en gris) pero no suman en ningún total.
-        $page = (clone $filtered)->withVoided()->with(['expenseCategory', 'warehouse', 'cashMovement.session:id,closed_at'])
+        $page = (clone $filtered)->withVoided()->with(['expenseCategory', 'warehouse', 'cashMovement.session:id,closed_at', 'financeMovement.account:id,name,type'])
             ->withExists(['cashMovement as cash_reversed' => fn (Builder $movement) => $movement->whereHas('reversal')])
             ->orderByDesc('date')->orderByDesc('id')
             ->paginate(100);
@@ -173,7 +176,18 @@ class ExpenseAPIController extends AppBaseController
             ->map(fn (Expense $expense) => ['title' => trim($expense->title), 'expense_category_id' => $expense->expense_category_id])
             ->values();
 
+        // Solo quien maneja Finanzas puede pagar un gasto desde el banco o la billetera.
+        $accounts = collect();
+        if (Auth::user()->can('manage_finances') && $this->currentStoreId()) {
+            $accounts = FinanceAccount::where('store_id', $this->currentStoreId())->where('is_active', true)->orderBy('type')->orderBy('name')->get();
+            $balances = $this->finance->balances($accounts);
+            $accounts = $accounts->map(fn (FinanceAccount $account) => [
+                'id' => $account->id, 'name' => $account->name, 'type' => $account->type, 'balance' => $balances[$account->id] ?? 0,
+            ])->values();
+        }
+
         return response()->json([
+            'finance_accounts' => $accounts,
             'warehouses' => $warehouses,
             'default_warehouse_id' => $default,
             'open_cash' => $openCash,
@@ -227,6 +241,7 @@ class ExpenseAPIController extends AppBaseController
             'reference_code' => $expense->reference_code,
             'paid_from_cash' => (bool) $expense->paid_from_cash,
             'locked' => (bool) $expense->cash_movement_id,
+            'paid_from_account' => $expense->financeMovement?->account ? ['id' => $expense->financeMovement->account->id, 'name' => $expense->financeMovement->account->name, 'type' => $expense->financeMovement->account->type] : null,
             'voided' => $expense->isVoided(),
             'voided_at' => $expense->voided_at,
             'void_reason' => $expense->void_reason,
@@ -248,6 +263,9 @@ class ExpenseAPIController extends AppBaseController
             $expense = $this->expenseRepository->storeExpense($input);
             if (! empty($input['paid_from_cash'])) {
                 $this->cashControl->recordExpense($expense, Auth::id(), (int) $this->currentStoreId());
+            } elseif (! empty($input['finance_account_id']) && Auth::user()->can('manage_finances')) {
+                $account = $this->finance->account((int) $input['finance_account_id'], (int) $this->currentStoreId());
+                $this->finance->payExpense($expense->fresh(), $account, Auth::id());
             }
             return $expense;
         });
@@ -275,7 +293,13 @@ class ExpenseAPIController extends AppBaseController
         }
         // Editar nunca cambia de dónde salió el dinero ni el vínculo con caja.
         $input = $request->except(['paid_from_cash', 'cash_movement_id', 'reference_code']);
-        $expense = $this->expenseRepository->update($input, $id);
+        $expense = DB::transaction(function () use ($input, $id) {
+            $expense = $this->expenseRepository->update($input, $id);
+            // Si se pagó desde una cuenta de Finanzas, el movimiento sigue al gasto.
+            $this->finance->syncExpense($expense->fresh());
+
+            return $expense;
+        });
 
         return new ExpenseResource($expense);
     }
@@ -309,7 +333,10 @@ class ExpenseAPIController extends AppBaseController
         if ($expense->cash_movement_id) {
             throw ValidationException::withMessages(['expense' => 'Un gasto pagado desde caja no puede eliminarse; debe registrarse una reversión.']);
         }
-        $this->expenseRepository->delete($id);
+        DB::transaction(function () use ($id) {
+            $this->finance->voidForExpense((int) $id, 'Gasto eliminado', (int) Auth::id());
+            $this->expenseRepository->delete($id);
+        });
 
         return $this->sendSuccess('Expense deleted successfully');
     }

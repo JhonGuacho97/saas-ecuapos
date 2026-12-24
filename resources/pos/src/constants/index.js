@@ -635,6 +635,7 @@ export const Permissions = {
     MANAGE_USER: "manage_users",
     MANAGE_EXPENSES_CATEGORIES: "manage_expense_categories",
     MANAGE_EXPENSES: "manage_expenses",
+    MANAGE_FINANCES: "manage_finances",
     MANAGE_SETTING: "manage_setting",
     MANAGE_PURCHASE: "manage_purchase",
     MANAGE_PURCHASE_RETURN: "manage_purchase_return",

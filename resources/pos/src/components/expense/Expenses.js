@@ -190,8 +190,8 @@ const Expenses = () => {
                             </span>
                             {row.voided
                                 ? <span className='exp-source is-voided'><i className='bi bi-slash-circle' />Anulado</span>
-                                : <span className={`exp-source${row.paid_from_cash ? ' is-cash' : ''}`}>
-                                    <i className={`bi ${row.paid_from_cash ? 'bi-cash-stack' : 'bi-credit-card'}`} />{row.paid_from_cash ? 'Caja' : 'Otro medio'}
+                                : <span className={`exp-source${row.paid_from_cash ? ' is-cash' : ''}${row.paid_from_account ? ' is-account' : ''}`}>
+                                    <i className={`bi ${row.paid_from_cash ? 'bi-cash-stack' : row.paid_from_account ? (row.paid_from_account.type === 'BANK' ? 'bi-bank' : 'bi-wallet2') : 'bi-credit-card'}`} />{row.paid_from_cash ? 'Caja' : (row.paid_from_account?.name || 'Otro medio')}
                                 </span>}
                             <span className='exp-row-amount'>{money(row.amount)}</span>
                         </button>;
@@ -213,7 +213,7 @@ const Expenses = () => {
                 <dl>
                     <div><dt>Descripción</dt><dd>{detail.title || '—'}</dd></div>
                     <div><dt>Fecha</dt><dd>{dayLabel(detail.date)}</dd></div>
-                    <div><dt>Pagado con</dt><dd>{detail.paid_from_cash ? 'Dinero de la caja' : 'Otro medio'}</dd></div>
+                    <div><dt>Pagado con</dt><dd>{detail.paid_from_cash ? 'Dinero de la caja' : (detail.paid_from_account?.name || 'Otro medio')}</dd></div>
                     <div><dt>Almacén</dt><dd>{detail.warehouse?.name || '—'}</dd></div>
                     <div><dt>Código</dt><dd>{detail.reference_code || '—'}</dd></div>
                     {detail.details && <div className='is-wide'><dt>Nota</dt><dd>{detail.details}</dd></div>}

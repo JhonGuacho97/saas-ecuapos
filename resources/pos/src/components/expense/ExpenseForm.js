@@ -48,6 +48,7 @@ const ExpenseForm = ({ expenseId }) => {
     const [showOtherDate, setShowOtherDate] = useState(false);
     const [warehouseId, setWarehouseId] = useState(null);
     const [payFrom, setPayFrom] = useState('cash');
+    const [paidFromAccount, setPaidFromAccount] = useState(null);
     const [details, setDetails] = useState('');
     const [showDetails, setShowDetails] = useState(false);
     const [error, setError] = useState('');
@@ -80,6 +81,7 @@ const ExpenseForm = ({ expenseId }) => {
                     setWarehouseId(attributes.warehouse_id);
                     setDetails(attributes.details || '');
                     setShowDetails(Boolean(attributes.details));
+                    setPaidFromAccount(attributes.paid_from_account_name || null);
                 } else {
                     setWarehouseId(data.default_warehouse_id);
                     const hasCash = (data.open_cash || []).some((cash) => cash.warehouse_id === data.default_warehouse_id);
@@ -101,6 +103,9 @@ const ExpenseForm = ({ expenseId }) => {
     const openCash = (context?.open_cash || []).find((cash) => cash.warehouse_id === warehouseId);
     const amountNumber = parseAmount(amount);
     const exceedsCash = payFrom === 'cash' && openCash && amountNumber > Number(openCash.balance);
+    const financeAccounts = context?.finance_accounts || [];
+    const payAccount = financeAccounts.find((account) => payFrom === `account:${account.id}`);
+    const exceedsAccount = payAccount && amountNumber > Number(payAccount.balance);
 
     const suggestions = useMemo(() => {
         if (!category) return [];
@@ -168,8 +173,8 @@ const ExpenseForm = ({ expenseId }) => {
                 dispatch(addToast({ text: 'Gasto actualizado.' }));
                 navigate('/app/expenses');
             } else {
-                await apiConfig.post('expenses', { ...payload, paid_from_cash: payFrom === 'cash' && Boolean(openCash) });
-                dispatch(addToast({ text: `Gasto de ${money(amountNumber)} registrado.` }));
+                await apiConfig.post('expenses', { ...payload, paid_from_cash: payFrom === 'cash' && Boolean(openCash), ...(payAccount ? { finance_account_id: payAccount.id } : {}) });
+                dispatch(addToast({ text: payAccount ? `Gasto de ${money(amountNumber)} registrado y descontado de ${payAccount.name}.` : `Gasto de ${money(amountNumber)} registrado.` }));
                 if (another) await resetForAnother();
                 else navigate('/app/expenses');
             }
@@ -257,6 +262,8 @@ const ExpenseForm = ({ expenseId }) => {
             </div>
         </section>}
 
+        {isEdit && paidFromAccount && <p className='exp-hint'><i className='bi bi-bank' /> Pagado desde {paidFromAccount}. Si cambias el monto o la fecha, la cuenta se actualiza.</p>}
+
         {!isEdit && <section className='exp-field'>
             <span className='exp-label'>¿De dónde salió el dinero?</span>
             <div className='exp-pay'>
@@ -264,12 +271,17 @@ const ExpenseForm = ({ expenseId }) => {
                     <i className='bi bi-cash-stack' />
                     <span><strong>De la caja abierta</strong><small>{openCash ? `Hay ${money(openCash.balance)} en caja. Se descuenta y queda en el libro de caja.` : 'No tienes una caja abierta en este almacén.'}</small></span>
                 </button>
+                {financeAccounts.map((account) => <button type='button' key={account.id} className={payFrom === `account:${account.id}` ? 'is-active' : ''} onClick={() => setPayFrom(`account:${account.id}`)}>
+                    <i className={`bi ${account.type === 'BANK' ? 'bi-bank' : account.type === 'WALLET' ? 'bi-wallet2' : 'bi-phone'}`} />
+                    <span><strong>{account.name}</strong><small>Saldo {money(account.balance)}. Se descuenta de esta cuenta en Finanzas.</small></span>
+                </button>)}
                 <button type='button' className={payFrom === 'other' ? 'is-active' : ''} onClick={() => setPayFrom('other')}>
                     <i className='bi bi-credit-card' />
-                    <span><strong>Otro medio</strong><small>Banco, tarjeta o dinero fuera de la caja. No toca la caja.</small></span>
+                    <span><strong>Otro medio</strong><small>{financeAccounts.length ? 'Tarjeta u otro dinero que no se lleva en Finanzas.' : 'Banco, tarjeta o dinero fuera de la caja. No toca la caja.'}</small></span>
                 </button>
             </div>
             {exceedsCash && <p className='exp-warning'><i className='bi bi-exclamation-triangle' /> El gasto supera el efectivo en caja ({money(openCash.balance)}).</p>}
+            {exceedsAccount && <p className='exp-warning'><i className='bi bi-exclamation-triangle' /> El gasto supera el saldo de {payAccount.name} ({money(payAccount.balance)}).</p>}
         </section>}
 
         {error && <p className='exp-error' role='alert'><i className='bi bi-exclamation-circle' /> {error}</p>}

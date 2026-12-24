@@ -114,6 +114,7 @@ const ProfitLossReport = lazyWithRetry(() => import(/* webpackChunkName: "report
 const CustomerReportDetails = lazyWithRetry(() => import(/* webpackChunkName: "reports" */ "./components/report/customer-report/CustomerReportDetails"), "CustomerReportDetails");
 const CustomersReport = lazyWithRetry(() => import(/* webpackChunkName: "reports" */ "./components/report/customer-report/CustomersReport"), "CustomersReport");
 const RegisterReport = lazyWithRetry(() => import(/* webpackChunkName: "reports" */ "./components/report/registerReport/RegisterReport"), "RegisterReport");
+const Finances = lazyWithRetry(() => import(/* webpackChunkName: "finances" */ "./components/finances/Finances"), "Finances");
 const CashControl = lazyWithRetry(() => import(/* webpackChunkName: "cash-control" */ "./components/cashControl/CashControl"), "CashControl");
 const AccountsReceivable = lazyWithRetry(() => import(/* webpackChunkName: "accounts-receivable" */ "./components/accountsReceivable/AccountsReceivable"), "AccountsReceivable");
 const BankTransferPayments = lazyWithRetry(() => import(/* webpackChunkName: "bank-transfer-payments" */ "./components/bankTransferPayments/BankTransferPayments"), "BankTransferPayments");
@@ -673,6 +674,11 @@ export const route = [
         path: "cash-control",
         ele: <CashControl />,
         permission: Permissions.CASH_CONTROL_ACCESS,
+    },
+    {
+        path: "finances",
+        ele: <Finances />,
+        permission: Permissions.MANAGE_FINANCES,
     },
     {
         path: "accounts-receivable",

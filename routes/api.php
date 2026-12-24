@@ -10,6 +10,7 @@ use App\Http\Controllers\API\CurrencyAPIController;
 use App\Http\Controllers\API\CustomerAPIController;
 use App\Http\Controllers\API\DashboardAPIController;
 use App\Http\Controllers\API\ExpenseAPIController;
+use App\Http\Controllers\API\FinanceAPIController;
 use App\Http\Controllers\API\ExpenseCategoryAPIController;
 use App\Http\Controllers\API\HoldAPIController;
 use App\Http\Controllers\API\HealthController;
@@ -768,6 +769,18 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
             ->middleware('permission:manage_cash_control|view_cash_closures|review_cash_closure');
         Route::post('sessions/{session}/review', [CashControlAPIController::class, 'reviewClosure'])
             ->middleware('permission:review_cash_closure');
+    });
+
+    // Finanzas: cuentas del negocio, saldos y movimientos de dinero.
+    Route::middleware('permission:manage_finances')->prefix('finances')->group(function () {
+        Route::get('overview', [FinanceAPIController::class, 'overview']);
+        Route::get('movements', [FinanceAPIController::class, 'movements']);
+        Route::post('accounts', [FinanceAPIController::class, 'storeAccount']);
+        Route::patch('accounts/{id}', [FinanceAPIController::class, 'updateAccount']);
+        Route::post('accounts/{id}/adjust', [FinanceAPIController::class, 'adjust']);
+        Route::post('transfers', [FinanceAPIController::class, 'transfer']);
+        Route::post('movements', [FinanceAPIController::class, 'storeMovement']);
+        Route::post('movements/{id}/void', [FinanceAPIController::class, 'voidMovement']);
     });
 
     Route::middleware('permission:view_accounts_receivable|collect_accounts_receivable|manage_accounts_receivable')

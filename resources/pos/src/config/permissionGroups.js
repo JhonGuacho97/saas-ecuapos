@@ -68,6 +68,7 @@ const SLUG_TO_GROUP = {
     manage_expense_categories: 'expenses',
 
     manage_cash_control: 'cash',
+    manage_finances: 'cash',
     view_own_cash_session: 'cash',
     create_cash_income: 'cash',
     create_cash_expense: 'cash',

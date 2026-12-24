@@ -6,6 +6,9 @@ use App\Http\Controllers\AppBaseController;
 use App\Models\CashMovement;
 use App\Models\CashRegister;
 use App\Models\Expense;
+use App\Models\FinanceAccount;
+use App\Models\FinanceMovement;
+use App\Services\FinanceService;
 use App\Models\ExpenseCategory;
 use App\Models\POSRegister;
 use App\Models\SaleReturn;
@@ -112,6 +115,10 @@ class CashControlAPIController extends AppBaseController
             // «Gasto» desde Caja: categorías ordenadas por uso.
             'expense_categories' => $canExpense ? $this->expenseCategories($storeId) : [],
             'can_create_expense_category' => $canExpense && $user->can('manage_expense_categories'),
+            // «Retiro / depósito al banco»: a qué cuenta de Finanzas llega el dinero.
+            'finance_accounts' => $canWithdraw
+                ? FinanceAccount::where('store_id', $storeId)->where('is_active', true)->orderBy('type')->orderBy('name')->get(['id', 'name', 'type'])
+                : [],
         ], 'Cash control retrieved successfully.');
     }
 
@@ -215,8 +222,12 @@ class CashControlAPIController extends AppBaseController
         $returnSales = $returnIds->isEmpty() ? collect() : SaleReturn::whereIn('id', $returnIds)->pluck('sale_id', 'id');
         $expenses = Expense::withVoided()->whereIn('cash_movement_id', $rows->pluck('id'))
             ->get(['id', 'cash_movement_id', 'reference_code', 'voided_at'])->keyBy('cash_movement_id');
+        $finance = FinanceMovement::with('account:id,name')->whereIn('cash_movement_id', $rows->pluck('id'))
+            ->get(['id', 'cash_movement_id', 'finance_account_id', 'direction'])->keyBy('cash_movement_id');
 
-        return $rows->map(function (array $row) use ($paymentSales, $returnSales, $expenses) {
+        return $rows->map(function (array $row) use ($paymentSales, $returnSales, $expenses, $finance) {
+            $link = $finance[$row['id']] ?? null;
+            $row['finance_account'] = $link?->account?->name;
             $row['sale_id'] = match ($row['type']) {
                 CashMovement::SALE_PAYMENT => $paymentSales[$row['source_id']] ?? null,
                 CashMovement::CASH_REFUND => $returnSales[$row['source_id']] ?? null,
@@ -441,9 +452,10 @@ class CashControlAPIController extends AppBaseController
         $data = $request->validate([
             'type' => ['required', Rule::in([CashMovement::MANUAL_INCOME, CashMovement::MANUAL_EXPENSE, CashMovement::WITHDRAWAL])],
             'amount' => ['required', 'numeric', 'min:0.01', 'max:999999999.9999'],
-            'description' => ['required', 'string', 'max:1000'],
+            'description' => [Rule::requiredIf(fn () => $request->input('type') !== CashMovement::WITHDRAWAL || ! $request->filled('finance_account_id')), 'nullable', 'string', 'max:1000'],
             'reference' => ['nullable', 'string', 'max:100'],
-        ]);
+            'finance_account_id' => ['nullable', 'integer'],
+        ], ['description.required' => 'Escribe el motivo.']);
 
         $permissionByType = [
             CashMovement::MANUAL_INCOME => 'create_cash_income',
@@ -455,9 +467,21 @@ class CashControlAPIController extends AppBaseController
             abort(403, 'No tienes permiso para registrar este tipo de movimiento de caja.');
         }
 
-        $movement = $this->cashControl->createMovement(
-            $this->currentSession(), $data, Auth::id(), (int) $this->currentStoreId()
-        );
+        $storeId = (int) $this->currentStoreId();
+        $account = null;
+        if ($data['type'] === CashMovement::WITHDRAWAL && ! empty($data['finance_account_id'])) {
+            $account = app(FinanceService::class)->account((int) $data['finance_account_id'], $storeId);
+            $data['description'] = trim((string) ($data['description'] ?? '')) ?: 'Depósito a '.$account->name;
+        }
+        $movement = DB::transaction(function () use ($data, $storeId, $account) {
+            $movement = $this->cashControl->createMovement($this->currentSession(), $data, Auth::id(), $storeId);
+            // El dinero que sale de la caja llega a la cuenta elegida.
+            if ($account) {
+                app(FinanceService::class)->recordCashDeposit($movement, $account, Auth::id());
+            }
+
+            return $movement;
+        });
 
         return $this->sendResponse($movement->load('user:id,first_name,last_name'), 'Movimiento registrado correctamente.');
     }

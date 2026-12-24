@@ -58,6 +58,7 @@ class EnsureAllPermissionsSyncedSeeder extends Seeder
             'manage_my-sales' => 'Manage Seller Dashboard',
             'manage_sri_config' => 'Manage SRI Configuration',
             'manage_cash_control' => 'Gestionar control de cajas',
+            'manage_finances' => 'Gestionar finanzas',
             'view_own_cash_session' => 'Ver mi turno de caja',
             'create_cash_income' => 'Registrar ingreso de caja',
             'create_cash_expense' => 'Registrar egreso de caja',

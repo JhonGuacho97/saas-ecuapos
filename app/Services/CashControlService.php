@@ -7,6 +7,7 @@ use App\Models\POSRegister;
 use App\Models\SaleReturn;
 use App\Models\SalesPayment;
 use App\Models\Expense;
+use App\Models\FinanceMovement;
 use App\Models\Setting;
 use App\Models\Warehouse;
 use Carbon\Carbon;
@@ -371,6 +372,14 @@ class CashControlService
                     'voided_by' => $approverId,
                     'void_reason' => mb_substr('Revertido en caja: '.$reason, 0, 255),
                 ]);
+            // Si era un depósito al banco (o dinero traído de una cuenta), ese
+            // movimiento de Finanzas tampoco existió.
+            FinanceMovement::query()->active()->where('cash_movement_id', $original->id)
+                ->update([
+                    'voided_at' => now(),
+                    'voided_by' => $approverId,
+                    'void_reason' => mb_substr('Revertido en caja: '.$reason, 0, 255),
+                ]);
 
             return $reversal;
         });
@@ -397,11 +406,14 @@ class CashControlService
                 return $locked->fresh();
             }
 
-            $locked->update([
+            $values = [
                 'voided_at' => now(),
                 'voided_by' => $userId,
                 'void_reason' => mb_substr($reason, 0, 255),
-            ]);
+            ];
+            $locked->update($values);
+            // Pagado desde una cuenta de Finanzas: el dinero vuelve a la cuenta.
+            FinanceMovement::query()->active()->where('expense_id', $locked->id)->update($values);
 
             return $locked;
         });

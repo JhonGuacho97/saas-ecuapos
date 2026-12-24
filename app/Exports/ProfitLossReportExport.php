@@ -78,6 +78,7 @@ class ProfitLossReportExport
             ['− Costo de mercadería', $r['cost_of_goods_sold'] ?? 0, null, 'minus'],
             ['Utilidad bruta · margen '.$margin($r['gross_margin_percent'] ?? 0), $r['gross_profit'] ?? 0, $previous('gross_profit'), 'subtotal'],
             ['− Gastos', $r['expenses'] ?? 0, $previous('expenses'), 'minus'],
+            ...((float) ($r['other_income'] ?? 0) != 0.0 ? [['+ Otros ingresos', $r['other_income'], null, 'line']] : []),
             ['Utilidad neta · margen '.$margin($r['net_margin_percent'] ?? 0), $r['net_profit'] ?? 0, $previous('net_profit'), 'total'],
         ];
 

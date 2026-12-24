@@ -68,6 +68,7 @@ class Expense extends BaseModel
         'amount' => 'required|numeric',
         'title' => 'required',
         'paid_from_cash' => 'sometimes|boolean',
+        'finance_account_id' => 'nullable|integer',
     ];
 
     public $casts = [
@@ -119,6 +120,7 @@ class Expense extends BaseModel
             'created_at' => $this->created_at,
             'voided_at' => $this->voided_at,
             'void_reason' => $this->void_reason,
+            'paid_from_account_name' => $this->financeMovement?->account?->name,
         ];
 
         return $fields;
@@ -127,6 +129,12 @@ class Expense extends BaseModel
     public function warehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class, 'warehouse_id', 'id');
+    }
+
+    /** Pago desde una cuenta de Finanzas (banco, billetera…), si lo hubo. */
+    public function financeMovement()
+    {
+        return $this->hasOne(FinanceMovement::class)->whereNull('voided_at')->latestOfMany();
     }
 
     public function cashMovement(): BelongsTo

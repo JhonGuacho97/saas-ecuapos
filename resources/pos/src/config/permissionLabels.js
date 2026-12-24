@@ -43,6 +43,7 @@ const SLUG_TO_LABEL_KEY = {
     manage_expense_categories: 'role.permission.manage_expense_categories',
 
     manage_cash_control: 'role.permission.manage_cash_control',
+    manage_finances: 'role.permission.manage_finances',
     view_own_cash_session: 'role.permission.view_own_cash_session',
     create_cash_income: 'role.permission.create_cash_income',
     create_cash_expense: 'role.permission.create_cash_expense',
