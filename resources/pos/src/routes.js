@@ -115,6 +115,7 @@ const CustomerReportDetails = lazyWithRetry(() => import(/* webpackChunkName: "r
 const CustomersReport = lazyWithRetry(() => import(/* webpackChunkName: "reports" */ "./components/report/customer-report/CustomersReport"), "CustomersReport");
 const RegisterReport = lazyWithRetry(() => import(/* webpackChunkName: "reports" */ "./components/report/registerReport/RegisterReport"), "RegisterReport");
 const Finances = lazyWithRetry(() => import(/* webpackChunkName: "finances" */ "./components/finances/Finances"), "Finances");
+const Payables = lazyWithRetry(() => import(/* webpackChunkName: "payables" */ "./components/payables/Payables"), "Payables");
 const CashControl = lazyWithRetry(() => import(/* webpackChunkName: "cash-control" */ "./components/cashControl/CashControl"), "CashControl");
 const AccountsReceivable = lazyWithRetry(() => import(/* webpackChunkName: "accounts-receivable" */ "./components/accountsReceivable/AccountsReceivable"), "AccountsReceivable");
 const BankTransferPayments = lazyWithRetry(() => import(/* webpackChunkName: "bank-transfer-payments" */ "./components/bankTransferPayments/BankTransferPayments"), "BankTransferPayments");
@@ -408,6 +409,11 @@ export const route = [
     {
         path: "purchases/detail/:id",
         ele: <PurchaseDetails />,
+        permission: Permissions.MANAGE_PURCHASE,
+    },
+    {
+        path: "payables",
+        ele: <Payables />,
         permission: Permissions.MANAGE_PURCHASE,
     },
     {

@@ -6,7 +6,7 @@ import { currencySymbolHandling, getAvatarName } from "../../../shared/sharedMet
 
 const movementLabels = {
     OPENING: "Apertura", MANUAL_INCOME: "Ingreso manual", MANUAL_EXPENSE: "Egreso manual", WITHDRAWAL: "Retiro",
-    SALE_PAYMENT: "Venta en efectivo", EXPENSE_PAYMENT: "Gasto desde caja", CASH_REFUND: "Reembolso",
+    SALE_PAYMENT: "Venta en efectivo", EXPENSE_PAYMENT: "Gasto desde caja", CASH_REFUND: "Reembolso", SUPPLIER_PAYMENT: "Pago a proveedor",
     REVERSAL: "Reversión", TRANSFER_IN: "Transferencia recibida", TRANSFER_OUT: "Transferencia enviada",
 };
 

@@ -23,6 +23,7 @@ import { purchaseDetailsAction } from "../../store/action/purchaseDetailsAction"
 import { fetchFrontSetting } from "../../store/action/frontSettingAction";
 import ResourceDetailHeader from "../../shared/components/ResourceDetailHeader";
 import "../../assets/scss/custom/pages/resource-detail.scss";
+import PurchasePaymentsCard from "../payables/PurchasePaymentsCard";
 
 const PurchaseDetails = (props) => {
     const {
@@ -87,6 +88,7 @@ const PurchaseDetails = (props) => {
                     statusTone={purchaseStatus.tone}
                     stats={purchaseStats}
                 />
+                {purchaseDetails.reference_code && <PurchasePaymentsCard purchaseId={id} />}
             <div className="card resource-detail-document">
                 <div className="card-body">
                     <Form>

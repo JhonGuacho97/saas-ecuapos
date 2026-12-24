@@ -149,6 +149,7 @@ export default [
         tabs: [
             { title: "sidebar.item.purchases", name: "purchases", to: "/app/purchases", permission: Permissions.MANAGE_PURCHASE },
             { title: "sidebar.tab.returns", name: "purchases return", to: "/app/purchase-return", permission: Permissions.MANAGE_PURCHASE_RETURN },
+            { title: "sidebar.tab.payables", name: "payables", to: "/app/payables", permission: Permissions.MANAGE_PURCHASE },
         ],
     },
     {

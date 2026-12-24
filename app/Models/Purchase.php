@@ -88,6 +88,8 @@ class Purchase extends BaseModel implements HasMedia, JsonResourceful
         'notes',
         'status',
         'reference_code',
+        'payment_status',
+        'payment_due_date',
     ];
 
     public static $rules = [
@@ -109,6 +111,7 @@ class Purchase extends BaseModel implements HasMedia, JsonResourceful
 
     public $casts = [
         'date' => 'date',
+        'payment_due_date' => 'date',
         'tax_rate' => 'double',
         'tax_amount' => 'double',
         'discount' => 'double',
@@ -180,6 +183,9 @@ class Purchase extends BaseModel implements HasMedia, JsonResourceful
             'reference_code' => $this->reference_code,
             'created_at' => $this->created_at,
             'status' => $this->status,
+            'paid_amount' => (float) $this->paid_amount,
+            'payment_status' => $this->payment_status,
+            'payment_due_date' => $this->payment_due_date?->toDateString(),
             'purchase_items' => $this->purchaseItems,
         ];
 

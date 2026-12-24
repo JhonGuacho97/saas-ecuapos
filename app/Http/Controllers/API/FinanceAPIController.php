@@ -7,6 +7,10 @@ use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\FinanceAccount;
 use App\Models\FinanceMovement;
+use App\Models\PurchasePayment;
+use App\Services\AccountsReceivableService;
+use App\Services\PayablesService;
+use Illuminate\Support\Facades\DB;
 use App\Services\FinanceService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -31,7 +35,17 @@ class FinanceAPIController extends AppBaseController
             ->groupBy('expenses.expense_category_id')
             ->pluck('total', 'expense_category_id');
 
+        // Lo que te deben (ventas a crédito) y lo que debes (proveedores).
+        $receivables = app(AccountsReceivableService::class);
+        $outstanding = $receivables->outstandingQuery();
+        $this->scopeQueryToCurrentStore($outstanding);
+        $receivable = $receivables->summary($outstanding->with(['customer', 'warehouse'])->get());
+        $payable = app(PayablesService::class)->overview($storeId);
+
         return response()->json($this->finance->overview($storeId) + [
+            'receivable' => ['total' => (float) ($receivable['total_receivable'] ?? 0), 'overdue' => (float) ($receivable['overdue'] ?? 0)],
+            'payable' => ['total' => $payable['owed'], 'overdue' => $payable['overdue'], 'can_view' => Auth::user()->can('manage_purchase')],
+            'can_view_receivable' => Auth::user()->can('view_accounts_receivable') || Auth::user()->can('manage_accounts_receivable') || Auth::user()->can('collect_accounts_receivable'),
             'expense_categories' => ExpenseCategory::where('store_id', $storeId)->orderBy('name')->get(['id', 'name'])
                 ->map(fn (ExpenseCategory $category) => ['id' => $category->id, 'name' => $category->name, 'count' => (int) ($usage[$category->id] ?? 0)])->values(),
             'can_create_expense_category' => Auth::user()->can('manage_expense_categories'),
@@ -48,6 +62,7 @@ class FinanceAPIController extends AppBaseController
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $storeId = $this->storeId();
+        $this->finance->syncTransfers($storeId);
         $today = Carbon::now('America/Guayaquil');
         $start = $data['start_date'] ?? $today->copy()->startOfMonth()->toDateString();
         $end = $data['end_date'] ?? $today->copy()->endOfMonth()->toDateString();
@@ -69,10 +84,19 @@ class FinanceAPIController extends AppBaseController
             ->orderByDesc('date')->orderByDesc('id')->paginate(100);
         $uuids = collect($page->items())->pluck('transfer_uuid')->filter()->unique();
         $pairs = $uuids->isEmpty() ? collect() : FinanceMovement::with('account:id,name')->whereIn('transfer_uuid', $uuids)->get()->groupBy('transfer_uuid');
+        // A qué venta o compra pertenece cada movimiento, para enlazarlo.
+        $items = collect($page->items());
+        $paymentSales = DB::table('sales_payments')->whereIn('id', $items->pluck('sales_payment_id')->filter())->pluck('sale_id', 'id');
+        $returnSales = DB::table('sales_return')->whereIn('id', $items->pluck('sale_return_id')->filter())->pluck('sale_id', 'id');
+        $purchasePayments = PurchasePayment::with(['supplier:id,name', 'purchase:id,reference_code'])
+            ->whereIn('id', $items->pluck('purchase_payment_id')->filter())->get()->keyBy('id');
 
-        $rows = collect($page->items())->map(function (FinanceMovement $movement) use ($pairs) {
+        $rows = $items->map(function (FinanceMovement $movement) use ($pairs, $paymentSales, $returnSales, $purchasePayments) {
             $counterpart = null;
-            if ($movement->transfer_uuid) {
+            $purchasePayment = $movement->purchase_payment_id ? ($purchasePayments[$movement->purchase_payment_id] ?? null) : null;
+            if ($purchasePayment) {
+                $counterpart = $purchasePayment->supplier?->name;
+            } elseif ($movement->transfer_uuid) {
                 $counterpart = $pairs[$movement->transfer_uuid]?->firstWhere('id', '!=', $movement->id)?->account?->name;
             } elseif ($movement->cashRegister) {
                 $counterpart = $movement->cashRegister->name;
@@ -90,6 +114,10 @@ class FinanceAPIController extends AppBaseController
                 'account' => $movement->account ? ['id' => $movement->account->id, 'name' => $movement->account->name, 'type' => $movement->account->type] : null,
                 'counterpart' => $counterpart,
                 'touches_cash' => (bool) $movement->cash_movement_id,
+                'synced' => in_array($movement->type, FinanceMovement::SYNCED_TYPES, true),
+                'sale_id' => $movement->sales_payment_id ? ($paymentSales[$movement->sales_payment_id] ?? null) : ($movement->sale_return_id ? ($returnSales[$movement->sale_return_id] ?? null) : null),
+                'purchase' => $purchasePayment?->purchase ? ['id' => $purchasePayment->purchase->id, 'reference_code' => $purchasePayment->purchase->reference_code] : null,
+                'supplier' => $purchasePayment?->supplier ? ['id' => $purchasePayment->supplier->id, 'name' => $purchasePayment->supplier->name] : null,
                 'expense' => $movement->expense ? [
                     'id' => $movement->expense->id,
                     'reference_code' => $movement->expense->reference_code,
@@ -209,6 +237,7 @@ class FinanceAPIController extends AppBaseController
             'opening_balance' => ['nullable', 'numeric', 'min:-999999999.99', 'max:999999999.99'],
             'opening_date' => ['nullable', 'date'],
             'is_active' => ['nullable', 'boolean'],
+            'receives_transfers' => ['nullable', 'boolean'],
         ], ['name.required' => 'Ponle un nombre a la cuenta.']);
     }
 

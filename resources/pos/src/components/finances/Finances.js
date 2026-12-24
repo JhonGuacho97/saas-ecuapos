@@ -65,13 +65,17 @@ const MOVEMENT_LABELS = {
     OWNER_CONTRIBUTION: 'Aporte del dueño',
     OWNER_WITHDRAWAL: 'Retiro del dueño',
     ADJUSTMENT: 'Ajuste de saldo',
+    SALE_TRANSFER: 'Venta por transferencia',
+    SALE_REFUND: 'Devolución por transferencia',
+    SUPPLIER_PAYMENT: 'Pago a proveedor',
 };
 const MOVEMENT_ICONS = {
     TRANSFER_IN: 'bi-arrow-left-right', TRANSFER_OUT: 'bi-arrow-left-right', FROM_CASH: 'bi-cash-stack', TO_CASH: 'bi-cash-stack',
     EXPENSE: 'bi-receipt', OTHER_INCOME: 'bi-plus-circle', OWNER_CONTRIBUTION: 'bi-box-arrow-in-down', OWNER_WITHDRAWAL: 'bi-box-arrow-up', ADJUSTMENT: 'bi-sliders',
+    SALE_TRANSFER: 'bi-bag-check', SALE_REFUND: 'bi-arrow-return-left', SUPPLIER_PAYMENT: 'bi-truck',
 };
 
-const emptyAccount = (today) => ({ type: 'BANK', name: '', bank_name: '', account_kind: 'AHORROS', last_digits: '', opening_balance: '', opening_date: today, is_active: true });
+const emptyAccount = (today) => ({ type: 'BANK', name: '', bank_name: '', account_kind: 'AHORROS', last_digits: '', opening_balance: '', opening_date: today, is_active: true, receives_transfers: false });
 
 const Modal = ({ title, icon, onClose, busy, children, wide }) => createPortal(
     <div className='fin-backdrop' onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
@@ -291,12 +295,25 @@ const Finances = () => {
                     <strong>{money(overview?.total)}</strong>
                     <small>{money(totalAccounts)} en cuentas{openRegisters.length > 0 ? ` · ${money(totalCash)} en ${openRegisters.length === 1 ? 'la caja abierta' : `${openRegisters.length} cajas abiertas`}` : ''}</small>
                 </section>
+                {(overview?.receivable?.total > 0 || overview?.payable?.total > 0) && <section className='fin-owe'>
+                    {overview.receivable.total > 0 && <a href={overview.can_view_receivable ? '#/app/accounts-receivable' : undefined} className='is-in'>
+                        <span>Te deben</span><strong>{money(overview.receivable.total)}</strong>
+                        {overview.receivable.overdue > 0 && <small>{money(overview.receivable.overdue)} vencido</small>}
+                    </a>}
+                    {overview.payable.total > 0 && <a href={overview.payable.can_view ? '#/app/payables' : undefined} className='is-out'>
+                        <span>Debes a proveedores</span><strong>{money(overview.payable.total)}</strong>
+                        {overview.payable.overdue > 0 && <small>{money(overview.payable.overdue)} vencido</small>}
+                    </a>}
+                    {overview.payable.total > 0 && <div>
+                        <span>Libre si pagas todo</span><strong className={overview.total - overview.payable.total < 0 ? 'is-negative' : ''}>{money(overview.total - overview.payable.total)}</strong>
+                    </div>}
+                </section>}
 
                 <section className='fin-cards'>
                     {accounts.map((account) => <article key={account.key} className={`fin-card${account.is_active ? '' : ' is-off'}${String(accountFilter) === String(account.id) ? ' is-selected' : ''}`}>
                         <button type='button' className='fin-card-main' onClick={() => setAccountFilter(String(accountFilter) === String(account.id) ? '' : String(account.id))} title='Ver sus movimientos'>
                             <span className={`fin-card-icon is-${account.type.toLowerCase()}`}><i className={`bi ${accountIcon(account.type)}`} /></span>
-                            <span className='fin-card-name'>{account.name}<small>{[account.type === 'BANK' && account.account_kind ? (account.account_kind === 'AHORROS' ? 'Ahorros' : 'Corriente') : null, account.last_digits ? `····${account.last_digits}` : null, !account.is_active ? 'Desactivada' : null].filter(Boolean).join(' · ') || ACCOUNT_TYPES.find((item) => item.value === account.type)?.label}</small></span>
+                            <span className='fin-card-name'>{account.name}<small>{[account.type === 'BANK' && account.account_kind ? (account.account_kind === 'AHORROS' ? 'Ahorros' : 'Corriente') : null, account.last_digits ? `····${account.last_digits}` : null, !account.is_active ? 'Desactivada' : null, account.receives_transfers ? 'Recibe transferencias' : null].filter(Boolean).join(' · ') || ACCOUNT_TYPES.find((item) => item.value === account.type)?.label}</small></span>
                             <strong className={account.balance < 0 ? 'is-negative' : ''}>{money(account.balance)}</strong>
                         </button>
                         {!readOnly && <footer>
@@ -314,6 +331,9 @@ const Finances = () => {
                     </article>)}
                     {!readOnly && <button type='button' className='fin-card-add' onClick={() => openAccount()}><i className='bi bi-plus-lg' />Agregar cuenta</button>}
                 </section>
+                {!accounts.some((account) => account.receives_transfers && account.is_active) && activeAccounts.some((account) => account.type !== 'WALLET') && <p className='fin-tip'>
+                    <i className='bi bi-lightbulb' />¿Las ventas por transferencia llegan a una de estas cuentas? Edítala y marca «Aquí llegan las transferencias»: entrarán solas.
+                </p>}
 
                 <section className='fin-movements'>
                     <div className='fin-toolbar'>
@@ -356,6 +376,7 @@ const Finances = () => {
                     <label>{accountForm.id ? 'Saldo inicial' : '¿Cuánto hay hoy?'}<div className='fin-amount'><span>{currency}</span><input inputMode='decimal' value={accountForm.opening_balance} onChange={(event) => setAccountForm({ ...accountForm, opening_balance: event.target.value.replace(/[^\d.,-]/g, '') })} placeholder='0,00' /></div></label>
                     <label>A la fecha<input type='date' max={today} value={accountForm.opening_date || today} onChange={(event) => setAccountForm({ ...accountForm, opening_date: event.target.value })} /></label>
                 </div>
+                {accountForm.type !== 'WALLET' && <label className='fin-check'><input type='checkbox' checked={!!accountForm.receives_transfers} onChange={(event) => setAccountForm({ ...accountForm, receives_transfers: event.target.checked })} /> Aquí llegan las transferencias de ventas <small>Cada venta cobrada por transferencia desde la fecha del saldo entra sola a esta cuenta. Solo una cuenta puede tenerlo.</small></label>}
                 {accountForm.id && <label className='fin-check'><input type='checkbox' checked={accountForm.is_active} onChange={(event) => setAccountForm({ ...accountForm, is_active: event.target.checked })} /> Cuenta activa <small>Una cuenta desactivada no aparece para mover dinero ni pagar gastos.</small></label>}
                 {accountForm.id && <p className='fin-note'>Cambiar el saldo inicial cambia el saldo actual. Si el banco dice otra cifra, mejor usa «Ajustar saldo».</p>}
                 {error && <p className='fin-error'><i className='bi bi-exclamation-circle' /> {error}</p>}
@@ -421,15 +442,19 @@ const Finances = () => {
                     {detail.counterpart && <div><dt>{detail.direction === 'IN' ? 'Desde' : 'Hacia'}</dt><dd>{detail.counterpart}</dd></div>}
                     {detail.description && <div><dt>Descripción</dt><dd>{detail.description}</dd></div>}
                     {detail.reference && <div><dt>Referencia</dt><dd>{detail.reference}</dd></div>}
+                    {detail.sale_id && <div><dt>Venta</dt><dd><a href={`#/app/sales/detail/${detail.sale_id}`}>Ver la venta</a></dd></div>}
+                    {detail.supplier && <div><dt>Proveedor</dt><dd><a href={`#/app/payables?supplier=${detail.supplier.id}`}>{detail.supplier.name}</a>{detail.purchase ? <> · <a href={`#/app/purchases/detail/${detail.purchase.id}`}>{detail.purchase.reference_code}</a></> : ''}</dd></div>}
                     {detail.expense && <div><dt>Gasto</dt><dd><a href={`#/app/expenses/edit/${detail.expense.id}`}>{detail.expense.reference_code}</a>{detail.expense.category ? ` · ${detail.expense.category}` : ''}</dd></div>}
                     {detail.voided && <div><dt>Anulado</dt><dd>{detail.void_reason || '—'}</dd></div>}
                 </dl>
-                {!detail.voided && !readOnly && <>
+                {detail.synced && !detail.voided && <p className='fin-note'>Entra {detail.type === 'SALE_REFUND' ? 'y sale ' : ''}sola desde la venta. Si el dinero no llegó, márcalo «Observada» en <a href='#/app/bank-transfer-payments'>Transferencias</a>; si el monto está mal, corrige la venta.</p>}
+                {detail.synced && detail.voided && <p className='fin-note'>No cuenta en el saldo: el cobro se marcó «Observada», cambió o se eliminó.</p>}
+                {!detail.voided && !detail.synced && !readOnly && <>
                     <label>Anular este movimiento<input maxLength={255} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} placeholder='¿Por qué se anula?' /></label>
-                    <p className='fin-note'>{detail.touches_cash ? 'También se revierte en la caja (solo si su turno sigue abierto).' : detail.type.startsWith('TRANSFER') ? 'Se anulan los dos lados de la transferencia.' : detail.expense ? 'El gasto también queda anulado y deja de restar en la utilidad.' : 'El saldo de la cuenta vuelve a como estaba.'}</p>
+                    <p className='fin-note'>{detail.touches_cash ? 'También se revierte en la caja (solo si su turno sigue abierto).' : detail.type.startsWith('TRANSFER') ? 'Se anulan los dos lados de la transferencia.' : detail.expense ? 'El gasto también queda anulado y deja de restar en la utilidad.' : detail.type === 'SUPPLIER_PAYMENT' ? 'El pago se anula y la compra vuelve a quedar por pagar.' : 'El saldo de la cuenta vuelve a como estaba.'}</p>
                 </>}
                 {error && <p className='fin-error'><i className='bi bi-exclamation-circle' /> {error}</p>}
-                <footer><button type='button' className='fin-btn-ghost' onClick={close} disabled={busy}>Cerrar</button>{!detail.voided && !readOnly && <button type='button' className='fin-btn-danger' onClick={voidMovement} disabled={busy}>{busy ? 'Anulando…' : 'Anular'}</button>}</footer>
+                <footer><button type='button' className='fin-btn-ghost' onClick={close} disabled={busy}>Cerrar</button>{!detail.voided && !detail.synced && !readOnly && <button type='button' className='fin-btn-danger' onClick={voidMovement} disabled={busy}>{busy ? 'Anulando…' : 'Anular'}</button>}</footer>
             </div>
         </Modal>}
     </MasterLayout>;

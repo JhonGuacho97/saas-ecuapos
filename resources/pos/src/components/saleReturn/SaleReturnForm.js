@@ -378,6 +378,7 @@ const SaleReturnForm = (props) => {
                             onChange={(event) => setSaleReturnValue((value) => ({ ...value, payment_type: Number(event.target.value) }))}
                         >
                             <option value={1}>Efectivo (descuenta de caja)</option>
+                            <option value={3}>Transferencia (sale de la cuenta del banco)</option>
                             <option value={0}>Otro medio (no afecta caja)</option>
                         </select>
                         <small className="text-muted d-block mt-2">El efectivo requiere una sesión de caja abierta.</small>

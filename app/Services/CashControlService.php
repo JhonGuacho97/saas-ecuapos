@@ -8,6 +8,7 @@ use App\Models\SaleReturn;
 use App\Models\SalesPayment;
 use App\Models\Expense;
 use App\Models\FinanceMovement;
+use App\Models\PurchasePayment;
 use App\Models\Setting;
 use App\Models\Warehouse;
 use Carbon\Carbon;
@@ -29,7 +30,7 @@ class CashControlService
                 throw ValidationException::withMessages(['session' => 'La caja no pertenece a la tienda activa.']);
             }
 
-            $direction = in_array($data['type'], [CashMovement::MANUAL_EXPENSE, CashMovement::WITHDRAWAL], true)
+            $direction = in_array($data['type'], [CashMovement::MANUAL_EXPENSE, CashMovement::WITHDRAWAL, CashMovement::SUPPLIER_PAYMENT], true)
                 ? CashMovement::OUT : CashMovement::IN;
             $amount = round((float) $data['amount'], 4);
             $balance = $this->currentBalance($lockedSession);
@@ -75,6 +76,7 @@ class CashControlService
                 CashMovement::MANUAL_EXPENSE,
                 CashMovement::WITHDRAWAL,
                 CashMovement::EXPENSE_PAYMENT,
+                CashMovement::SUPPLIER_PAYMENT,
                 CashMovement::REVERSAL,
                 CashMovement::TRANSFER_IN,
                 CashMovement::TRANSFER_OUT,
@@ -380,6 +382,14 @@ class CashControlService
                     'voided_by' => $approverId,
                     'void_reason' => mb_substr('Revertido en caja: '.$reason, 0, 255),
                 ]);
+            // Si pagó a un proveedor, ese pago tampoco ocurrió: vuelve a «Por pagar».
+            if ($original->type === CashMovement::SUPPLIER_PAYMENT) {
+                PayablesService::voidFromMoney(
+                    PurchasePayment::query()->active()->where('cash_movement_id', $original->id)->pluck('id')->all(),
+                    'Revertido en caja: '.$reason,
+                    $approverId
+                );
+            }
 
             return $reversal;
         });

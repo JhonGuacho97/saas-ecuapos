@@ -294,7 +294,7 @@ class POSRegisterAPIController extends AppBaseController
                 CashMovement::OPENING, CashMovement::MANUAL_INCOME, CashMovement::MANUAL_EXPENSE,
                 CashMovement::WITHDRAWAL, CashMovement::SALE_PAYMENT, CashMovement::EXPENSE_PAYMENT,
                 CashMovement::CASH_REFUND, CashMovement::REVERSAL, CashMovement::TRANSFER_IN,
-                CashMovement::TRANSFER_OUT,
+                CashMovement::TRANSFER_OUT, CashMovement::SUPPLIER_PAYMENT,
             ])],
             'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],

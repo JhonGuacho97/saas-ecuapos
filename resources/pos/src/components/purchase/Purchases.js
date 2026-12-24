@@ -34,6 +34,7 @@ import PurchaseTicketSlipModal from "./PurchaseTicketSlipModal";
 import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
 import ResourceListHeader from "../../shared/components/ResourceListHeader";
 import "../../assets/scss/custom/pages/resource-list.scss";
+import { StatusBadge } from "../payables/payablesShared";
 
 const Product = (props) => {
     const {
@@ -134,6 +135,9 @@ const Product = (props) => {
                 paid: 0,
                 due: 0,
                 payment: purchase.attributes.payment_type,
+                payment_status: purchase.attributes.payment_status,
+                paid_amount: purchase.attributes.paid_amount,
+                payment_due_date: purchase.attributes.payment_due_date,
                 // Antes usaba created_at (cuándo se guardó el registro en
                 // el sistema) en vez de date (la fecha real de la compra,
                 // la que se elige/edita en el formulario) -- a diferencia
@@ -308,20 +312,17 @@ const Product = (props) => {
         //     sortable: false,
         // },
         {
-            name: getFormattedMessage(
-                "globally.react-table.column.payment-type.label"
-            ),
-            selector: (row) => row.payment,
-            sortField: "payment",
+            // Antes decía siempre «Efectivo». Ahora es el estado de pago
+            // (Pagada / Pago parcial / Por pagar) que lleva «Por pagar».
+            name: "Pago",
+            selector: (row) => row.payment_status,
+            sortField: "payment_status",
             sortable: false,
             cell: (row) => {
-                return row.reference_code === "Total" ? (
-                    ""
-                ) : (
-                    <span className="badge bg-light-success">
-                        <span>{getFormattedMessage("cash.label")}</span>
-                    </span>
-                );
+                if (row.reference_code === "Total") return "";
+                const today = new Date().toISOString().slice(0, 10);
+                const overdue = ["UNPAID", "PARTIAL"].includes(row.payment_status) && row.payment_due_date && row.payment_due_date < today;
+                return <StatusBadge status={row.payment_status || "LEGACY"} overdue={overdue} />;
             },
         },
         {

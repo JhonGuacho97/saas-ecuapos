@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\AppBaseController;
+use App\Services\PayablesService;
 use App\Http\Requests\CreatePurchaseReturnRequest;
 use App\Http\Requests\UpdatePurchaseReturnRequest;
 use App\Http\Resources\PurchaseReturnCollection;
@@ -81,6 +82,7 @@ class PurchaseReturnAPIController extends AppBaseController
         $this->authorizeStoreModelId(Supplier::class, $request->input('supplier_id'));
         $this->authorizeProductItems($input['purchase_return_items'] ?? []);
         $purchaseReturn = $this->purchaseReturnRepository->storePurchaseReturn($input);
+        app(PayablesService::class)->recompute((int) $purchaseReturn->supplier_id);
 
         return new PurchaseReturnResource($purchaseReturn);
     }
@@ -113,7 +115,11 @@ class PurchaseReturnAPIController extends AppBaseController
         $this->authorizeStoreModelId(Supplier::class, $request->input('supplier_id'));
         $input = $request->all();
         $this->authorizeProductItems($input['purchase_return_items'] ?? []);
+        $previousSupplierId = (int) PurchaseReturn::query()->whereKey($id)->value('supplier_id');
         $purchaseReturn = $this->purchaseReturnRepository->updatePurchaseReturn($input, $id);
+        foreach (array_unique([$previousSupplierId, (int) $purchaseReturn->supplier_id]) as $supplierId) {
+            app(PayablesService::class)->recompute($supplierId);
+        }
 
         return new PurchaseReturnResource($purchaseReturn);
     }
@@ -132,6 +138,7 @@ class PurchaseReturnAPIController extends AppBaseController
                 );
             }
             $this->purchaseReturnRepository->delete($purchaseReturn->id);
+            app(PayablesService::class)->recompute((int) $purchaseReturn->supplier_id);
             DB::commit();
 
             return $this->sendSuccess('Purchase Return Deleted successfully');

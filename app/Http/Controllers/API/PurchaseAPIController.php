@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\AppBaseController;
+use App\Services\PayablesService;
+use Illuminate\Validation\Rule;
 use App\Http\Requests\CreatePurchaseRequest;
 use App\Http\Requests\UpdatePurchaseRequest;
 use App\Http\Resources\PurchaseCollection;
@@ -90,9 +92,37 @@ class PurchaseAPIController extends AppBaseController
         $this->authorizeStoreModelId(Supplier::class, $request->input('supplier_id'));
         $this->authorizeProductItems($request->input('purchase_items', []));
         $input = $request->all();
-        $purchase = $this->purchaseRepository->storePurchase($input);
+        $payment = $this->validatedPayment($request);
+        // La compra y su pago se guardan juntos: si el pago falla (sin caja
+        // abierta, sin saldo), la compra tampoco queda.
+        $purchase = DB::transaction(function () use ($input, $payment) {
+            $purchase = $this->purchaseRepository->storePurchase($input);
+            app(PayablesService::class)->afterCreate($purchase->fresh(), $payment, (int) Auth::id(), (int) $this->currentStoreId());
 
-        return new PurchaseResource($purchase);
+            return $purchase;
+        });
+
+        return new PurchaseResource($purchase->refresh());
+    }
+
+    /** «¿Cómo se pagó?» de una compra nueva. */
+    private function validatedPayment(Request $request): ?array
+    {
+        if (! $request->has('payment')) {
+            return null;
+        }
+        $data = $request->validate([
+            'payment.mode' => ['required', Rule::in(['PAID', 'CREDIT'])],
+            'payment.source' => ['nullable', 'string', 'max:30', 'regex:/^(cash|other|account:\d+)$/'],
+            'payment.due_date' => ['nullable', 'date'],
+            'payment.reference' => ['nullable', 'string', 'max:100'],
+        ], ['payment.mode.required' => 'Indica si la compra ya está pagada o queda a crédito.']);
+        $payment = $data['payment'];
+        if (str_starts_with((string) ($payment['source'] ?? ''), 'account:') && ! Auth::user()->can('manage_finances')) {
+            abort(403, 'No tienes permiso para pagar desde las cuentas de Finanzas.');
+        }
+
+        return $payment;
     }
 
     public function show($id): PurchaseResource
@@ -119,14 +149,16 @@ class PurchaseAPIController extends AppBaseController
 
     public function update(UpdatePurchaseRequest $request, $id): PurchaseResource
     {
-        $this->authorizeWarehouseAccess(Purchase::findOrFail($id)->warehouse_id);
+        $existing = Purchase::findOrFail($id);
+        $this->authorizeWarehouseAccess($existing->warehouse_id);
         $this->authorizeWarehouseAccess($request->input('warehouse_id'));
         $this->authorizeStoreModelId(Supplier::class, $request->input('supplier_id'));
         $this->authorizeProductItems($request->input('purchase_items', []));
         $input = $request->all();
         $purchase = $this->purchaseRepository->updatePurchase($input, $id);
+        app(PayablesService::class)->afterUpdate($purchase->fresh(), (int) $existing->supplier_id);
 
-        return new PurchaseResource($purchase);
+        return new PurchaseResource($purchase->fresh());
     }
 
     public function destroy($id): JsonResponse
@@ -153,6 +185,7 @@ class PurchaseAPIController extends AppBaseController
                 }
             }
             $this->purchaseRepository->delete($id);
+            app(PayablesService::class)->afterDelete((int) $purchase->id, (int) $purchase->supplier_id);
             DB::commit();
 
             return $this->sendSuccess('Purchase Deleted successfully');

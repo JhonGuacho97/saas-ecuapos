@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\FinanceAccount;
 use App\Models\FinanceMovement;
 use App\Models\POSRegister;
+use App\Models\SalesPayment;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,9 @@ class FinanceService
     {
         if ($accounts->isEmpty()) {
             return [];
+        }
+        foreach ($accounts->pluck('store_id')->unique() as $storeId) {
+            $this->syncTransfers((int) $storeId);
         }
         $net = FinanceMovement::query()->active()
             ->whereIn('finance_account_id', $accounts->pluck('id'))
@@ -83,6 +87,138 @@ class FinanceService
         return ['accounts' => $rows, 'cash_registers' => $cash, 'total' => $total];
     }
 
+    /**
+     * Ventas cobradas por transferencia → la cuenta que recibe las
+     * transferencias (desde su fecha de apertura; lo anterior ya está en el
+     * saldo inicial). Las devoluciones por transferencia salen de ella.
+     *
+     * Compara lo que hay con lo que debería haber, así se corrige sola si un
+     * cobro se edita, se borra o se marca «Observada» (no llegó).
+     */
+    public function syncTransfers(int $storeId, bool $force = false): void
+    {
+        // Una vez por request y tienda.
+        $key = 'finance_transfers_synced_'.$storeId;
+        if (! $force && request()->attributes->get($key)) {
+            return;
+        }
+        request()->attributes->set($key, true);
+
+        $account = FinanceAccount::query()->where('store_id', $storeId)->where('is_active', true)
+            ->where('receives_transfers', true)->orderBy('id')->first();
+        $existing = FinanceMovement::query()->with('account:id,opening_date')->where('store_id', $storeId)
+            ->whereIn('type', FinanceMovement::SYNCED_TYPES)->get();
+
+        $this->syncSource(
+            $existing->where('type', FinanceMovement::SALE_TRANSFER)->keyBy('sales_payment_id'),
+            $account,
+            fn ($ids) => DB::table('sales_payments as p')
+                ->join('sales as s', 's.id', '=', 'p.sale_id')
+                ->join('warehouses as w', 'w.id', '=', 's.warehouse_id')
+                ->leftJoin('customers as c', 'c.id', '=', 's.customer_id')
+                ->where('w.store_id', $storeId)
+                ->where(function ($query) use ($account, $ids) {
+                    if ($account) {
+                        $query->orWhere(fn ($eligible) => $eligible->where('p.payment_type', SalesPayment::BANK_TRANSFER)
+                            ->whereDate('p.payment_date', '>=', $account->opening_date->toDateString()));
+                    }
+                    if ($ids) {
+                        $query->orWhereIn('p.id', $ids);
+                    }
+                })
+                ->get(['p.id', 'p.amount', 'p.payment_date as date', 'p.payment_type', 'p.reconciliation_status', 'p.reference', 's.reference_code', 'c.name as customer']),
+            fn ($row) => (int) $row->payment_type === SalesPayment::BANK_TRANSFER && $row->reconciliation_status !== SalesPayment::RECONCILIATION_OBSERVED,
+            fn ($row) => $row->reconciliation_status === SalesPayment::RECONCILIATION_OBSERVED ? 'Transferencia observada: no llegó' : 'El cobro ya no es por transferencia',
+            fn ($row) => [
+                'type' => FinanceMovement::SALE_TRANSFER,
+                'sales_payment_id' => $row->id,
+                'description' => 'Venta '.$row->reference_code.($row->customer ? ' · '.$row->customer : ''),
+                'reference' => $row->reference,
+            ],
+            'Cobro eliminado'
+        );
+
+        $this->syncSource(
+            $existing->where('type', FinanceMovement::SALE_REFUND)->keyBy('sale_return_id'),
+            $account,
+            fn ($ids) => DB::table('sales_return as r')
+                ->join('warehouses as w', 'w.id', '=', 'r.warehouse_id')
+                ->leftJoin('customers as c', 'c.id', '=', 'r.customer_id')
+                ->where('w.store_id', $storeId)
+                ->where(function ($query) use ($account, $ids) {
+                    if ($account) {
+                        $query->orWhere(fn ($eligible) => $eligible->where('r.payment_type', SalesPayment::BANK_TRANSFER)
+                            ->whereDate('r.date', '>=', $account->opening_date->toDateString()));
+                    }
+                    if ($ids) {
+                        $query->orWhereIn('r.id', $ids);
+                    }
+                })
+                ->get(['r.id', 'r.grand_total as amount', 'r.date', 'r.payment_type', 'r.reference_code', 'c.name as customer']),
+            fn ($row) => (int) $row->payment_type === SalesPayment::BANK_TRANSFER,
+            fn () => 'La devolución ya no es por transferencia',
+            fn ($row) => [
+                'type' => FinanceMovement::SALE_REFUND,
+                'sale_return_id' => $row->id,
+                'description' => 'Devolución '.$row->reference_code.($row->customer ? ' · '.$row->customer : ''),
+                'reference' => null,
+            ],
+            'Devolución eliminada'
+        );
+    }
+
+    private function syncSource(Collection $movements, ?FinanceAccount $account, callable $rows, callable $eligible, callable $whyNot, callable $values, string $whyGone): void
+    {
+        $ids = $movements->keys()->filter()->values()->all();
+        if (! $account && ! $ids) {
+            return;
+        }
+        $seen = [];
+        foreach ($rows($ids) as $row) {
+            $seen[$row->id] = true;
+            $date = Carbon::parse($row->date)->toDateString();
+            $amount = round((float) $row->amount, 2);
+            $movement = $movements[$row->id] ?? null;
+            $ok = $eligible($row) && $amount > 0;
+
+            if ($movement) {
+                if (! $ok) {
+                    if (! $movement->voided_at) {
+                        $movement->update(['voided_at' => now(), 'void_reason' => $whyNot($row)]);
+                    }
+                    continue;
+                }
+                $changes = [];
+                if ($movement->voided_at) {
+                    $changes += ['voided_at' => null, 'voided_by' => null, 'void_reason' => null];
+                }
+                if (abs((float) $movement->amount - $amount) > 0.004) {
+                    $changes['amount'] = $amount;
+                }
+                if ($movement->date?->toDateString() !== $date) {
+                    $changes['date'] = $date;
+                }
+                if ($changes) {
+                    $movement->update($changes);
+                }
+            } elseif ($ok && $account && $date >= $account->opening_date->toDateString()) {
+                $data = $values($row);
+                FinanceMovement::create($data + [
+                    'store_id' => $account->store_id,
+                    'finance_account_id' => $account->id,
+                    'direction' => FinanceMovement::directionFor($data['type']),
+                    'amount' => $amount,
+                    'date' => $date,
+                ]);
+            }
+        }
+        foreach ($movements as $id => $movement) {
+            if (! isset($seen[$id]) && ! $movement->voided_at) {
+                $movement->update(['voided_at' => now(), 'void_reason' => $whyGone]);
+            }
+        }
+    }
+
     public function accountRow(FinanceAccount $account, ?float $balance = null): array
     {
         return [
@@ -96,6 +232,7 @@ class FinanceService
             'opening_balance' => (float) $account->opening_balance,
             'opening_date' => $account->opening_date?->toDateString(),
             'is_active' => $account->is_active,
+            'receives_transfers' => (bool) $account->receives_transfers,
             'balance' => $balance ?? $this->balance($account),
         ];
     }
@@ -121,14 +258,25 @@ class FinanceService
             'opening_balance' => round((float) ($data['opening_balance'] ?? 0), 2),
             'opening_date' => $data['opening_date'] ?? self::today(),
             'is_active' => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true,
+            'receives_transfers' => ! empty($data['receives_transfers']),
         ];
-        if ($account) {
-            $account->update($values);
 
-            return $account->fresh();
-        }
+        return DB::transaction(function () use ($account, $values, $storeId) {
+            // Solo una cuenta recibe las transferencias de ventas.
+            if ($values['receives_transfers']) {
+                FinanceAccount::query()->where('store_id', $storeId)->when($account, fn ($query) => $query->whereKeyNot($account->id))
+                    ->update(['receives_transfers' => false]);
+            }
+            if ($account) {
+                $account->update($values);
+                $saved = $account->fresh();
+            } else {
+                $saved = FinanceAccount::create($values + ['store_id' => $storeId]);
+            }
+            $this->syncTransfers($storeId, true);
 
-        return FinanceAccount::create($values + ['store_id' => $storeId]);
+            return $saved;
+        });
     }
 
     /** Ingreso o salida en una cuenta; una salida no puede dejarla en negativo. */
@@ -164,6 +312,7 @@ class FinanceService
                 'cash_movement_id' => $data['cash_movement_id'] ?? null,
                 'cash_register_id' => $data['cash_register_id'] ?? null,
                 'expense_id' => $data['expense_id'] ?? null,
+                'purchase_payment_id' => $data['purchase_payment_id'] ?? null,
                 'user_id' => $userId,
             ]);
         });
@@ -327,6 +476,9 @@ class FinanceService
             if ($locked->voided_at) {
                 throw ValidationException::withMessages(['movement' => 'Este movimiento ya está anulado.']);
             }
+            if (in_array($locked->type, FinanceMovement::SYNCED_TYPES, true)) {
+                throw ValidationException::withMessages(['movement' => 'Los cobros por transferencia se corrigen desde la venta, o marcándolos «Observada» en Transferencias si no llegaron.']);
+            }
 
             if ($locked->cash_movement_id) {
                 $cashMovement = CashMovement::with('session')->find($locked->cash_movement_id);
@@ -349,6 +501,10 @@ class FinanceService
 
             if ($locked->expense_id) {
                 Expense::withVoided()->whereKey($locked->expense_id)->whereNull('voided_at')->update($values);
+            }
+            // Pago a proveedor: la compra vuelve a quedar por pagar.
+            if ($locked->purchase_payment_id) {
+                PayablesService::voidFromMoney([$locked->purchase_payment_id], 'Anulado en Finanzas: '.$reason, $userId);
             }
         });
     }

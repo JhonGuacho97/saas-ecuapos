@@ -1062,5 +1062,6 @@
     "sidebar.item.email-templates": "Plantillas de correo",
     "sidebar.item.sri-documents": "Comprobantes SRI",
     "sidebar.tab.returns": "Devoluciones",
+    "sidebar.tab.payables": "Por pagar",
     "sidebar.tab.kits": "Kits"
 }

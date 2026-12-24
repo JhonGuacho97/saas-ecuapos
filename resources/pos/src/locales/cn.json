@@ -862,5 +862,6 @@
     "sidebar.item.email-templates": "Email templates",
     "sidebar.item.sri-documents": "SRI documents",
     "sidebar.tab.returns": "Returns",
+    "sidebar.tab.payables": "Payables",
     "sidebar.tab.kits": "Kits"
 }

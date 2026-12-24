@@ -11,6 +11,7 @@ use App\Http\Controllers\API\CustomerAPIController;
 use App\Http\Controllers\API\DashboardAPIController;
 use App\Http\Controllers\API\ExpenseAPIController;
 use App\Http\Controllers\API\FinanceAPIController;
+use App\Http\Controllers\API\PayablesAPIController;
 use App\Http\Controllers\API\ExpenseCategoryAPIController;
 use App\Http\Controllers\API\HoldAPIController;
 use App\Http\Controllers\API\HealthController;
@@ -544,6 +545,14 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
 
     //purchase routes
     Route::middleware('permission:manage_purchase')->group(function () {
+        // «Por pagar»: deudas con proveedores y sus pagos.
+        Route::get('payables/overview', [PayablesAPIController::class, 'overview']);
+        Route::get('payables/suppliers/{id}', [PayablesAPIController::class, 'supplier']);
+        Route::get('payables/payment-context', [PayablesAPIController::class, 'paymentContext']);
+        Route::post('payables/payments', [PayablesAPIController::class, 'storePayment']);
+        Route::post('payables/payments/{id}/void', [PayablesAPIController::class, 'voidPayment']);
+        Route::get('purchases/{id}/payment-info', [PayablesAPIController::class, 'purchase']);
+        Route::post('purchases/{id}/mark-payable', [PayablesAPIController::class, 'markPayable']);
         Route::resource('purchases', PurchaseAPIController::class)->only(['store', 'update', 'destroy']);
         Route::post('purchases/{purchase}/receive', [PurchaseAPIController::class, 'receive']);
     });

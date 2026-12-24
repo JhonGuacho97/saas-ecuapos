@@ -23,6 +23,7 @@ class CashMovement extends BaseModel
     public const REVERSAL = 'REVERSAL';
     public const TRANSFER_IN = 'TRANSFER_IN';
     public const TRANSFER_OUT = 'TRANSFER_OUT';
+    public const SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT';
 
     protected $fillable = [
         'pos_register_id', 'cash_register_id', 'store_id', 'warehouse_id', 'user_id', 'approved_by',

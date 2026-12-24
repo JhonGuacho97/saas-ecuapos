@@ -13,7 +13,7 @@ import './cash-control.scss';
 const movementLabels = {
     OPENING: 'Apertura', MANUAL_INCOME: 'Ingreso', MANUAL_EXPENSE: 'Egreso manual', WITHDRAWAL: 'Retiro / depósito',
     SALE_PAYMENT: 'Venta en efectivo', EXPENSE_PAYMENT: 'Gasto desde caja',
-    CASH_REFUND: 'Reembolso en efectivo', REVERSAL: 'Reversión', TRANSFER_IN: 'Transferencia recibida', TRANSFER_OUT: 'Transferencia enviada',
+    CASH_REFUND: 'Reembolso en efectivo', SUPPLIER_PAYMENT: 'Pago a proveedor', REVERSAL: 'Reversión', TRANSFER_IN: 'Transferencia recibida', TRANSFER_OUT: 'Transferencia enviada',
 };
 // Las ventas se corrigen desde la venta; aquí no se revierten.
 const notReversible = ['OPENING', 'REVERSAL', 'TRANSFER_IN', 'TRANSFER_OUT', 'SALE_PAYMENT', 'CASH_REFUND'];

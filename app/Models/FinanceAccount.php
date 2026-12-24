@@ -22,13 +22,14 @@ class FinanceAccount extends BaseModel
 
     protected $fillable = [
         'store_id', 'type', 'name', 'bank_name', 'account_kind', 'last_digits',
-        'opening_balance', 'opening_date', 'is_active',
+        'opening_balance', 'opening_date', 'is_active', 'receives_transfers',
     ];
 
     protected $casts = [
         'opening_balance' => 'decimal:2',
         'opening_date' => 'date',
         'is_active' => 'boolean',
+        'receives_transfers' => 'boolean',
     ];
 
     public function movements(): HasMany

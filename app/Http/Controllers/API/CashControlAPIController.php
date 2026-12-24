@@ -289,6 +289,7 @@ class CashControlAPIController extends AppBaseController
                 CashMovement::WITHDRAWAL,
                 CashMovement::SALE_PAYMENT,
                 CashMovement::EXPENSE_PAYMENT,
+                CashMovement::SUPPLIER_PAYMENT,
                 CashMovement::CASH_REFUND,
                 CashMovement::REVERSAL,
                 CashMovement::TRANSFER_IN,

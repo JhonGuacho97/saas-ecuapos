@@ -27,6 +27,12 @@ class FinanceMovement extends BaseModel
     public const OWNER_CONTRIBUTION = 'OWNER_CONTRIBUTION';
     public const OWNER_WITHDRAWAL = 'OWNER_WITHDRAWAL';
     public const ADJUSTMENT = 'ADJUSTMENT';
+    public const SALE_TRANSFER = 'SALE_TRANSFER';
+    public const SALE_REFUND = 'SALE_REFUND';
+    public const SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT';
+
+    /** Los registra el sistema desde ventas o compras; se corrigen allí. */
+    public const SYNCED_TYPES = [self::SALE_TRANSFER, self::SALE_REFUND];
 
     /** Registrables a mano desde «Registrar». */
     public const MANUAL_TYPES = [self::EXPENSE, self::OTHER_INCOME, self::OWNER_CONTRIBUTION, self::OWNER_WITHDRAWAL];
@@ -36,6 +42,7 @@ class FinanceMovement extends BaseModel
     protected $fillable = [
         'store_id', 'finance_account_id', 'type', 'direction', 'amount', 'date', 'description', 'reference',
         'transfer_uuid', 'cash_movement_id', 'cash_register_id', 'expense_id', 'user_id',
+        'sales_payment_id', 'sale_return_id', 'purchase_payment_id',
         'voided_at', 'voided_by', 'void_reason',
     ];
 
@@ -47,7 +54,7 @@ class FinanceMovement extends BaseModel
 
     public static function directionFor(string $type): string
     {
-        return in_array($type, [self::TRANSFER_OUT, self::TO_CASH, self::EXPENSE, self::OWNER_WITHDRAWAL], true) ? self::OUT : self::IN;
+        return in_array($type, [self::TRANSFER_OUT, self::TO_CASH, self::EXPENSE, self::OWNER_WITHDRAWAL, self::SALE_REFUND, self::SUPPLIER_PAYMENT], true) ? self::OUT : self::IN;
     }
 
     public function scopeActive(Builder $query): Builder

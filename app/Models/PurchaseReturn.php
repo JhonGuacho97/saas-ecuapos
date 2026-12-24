@@ -89,7 +89,17 @@ class PurchaseReturn extends BaseModel implements HasMedia, JsonResourceful
         'status',
         'payment_status',
         'reference_code',
+        'counts_for_payables',
     ];
+
+    protected static function booted(): void
+    {
+        // Las devoluciones nuevas bajan lo que se le debe al proveedor; las
+        // anteriores a Finanzas ya se arreglaron por fuera.
+        static::creating(function (self $return) {
+            $return->counts_for_payables = true;
+        });
+    }
 
     public static $rules = [
         'date' => 'required|date',

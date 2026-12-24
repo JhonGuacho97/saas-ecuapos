@@ -18,6 +18,7 @@ export const routePermissions = [
     { path: "sri-config", permission: Permissions.MANAGE_SRI_CONFIG },
     { path: "cash-control", permission: Permissions.CASH_CONTROL_ACCESS },
     { path: "finances", permission: Permissions.MANAGE_FINANCES },
+    { path: "payables", permission: Permissions.MANAGE_PURCHASE },
     { path: "accounts-receivable", permission: Permissions.ACCOUNTS_RECEIVABLE_ACCESS },
     { path: "bank-transfer-payments", permission: Permissions.BANK_TRANSFER_PAYMENTS_ACCESS },
     { path: "brands", permission: Permissions.MANAGE_BRANDS },

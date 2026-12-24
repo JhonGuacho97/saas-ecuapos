@@ -26,6 +26,7 @@ import ReactDatePicker from '../../shared/datepicker/ReactDatePicker';
 import ProductMainCalculation from '../sales/ProductMainCalculation';
 import ReactSelect from '../../shared/select/reactSelect';
 import '../../assets/scss/custom/pages/sales-form.scss';
+import PurchasePaymentPicker from '../payables/PurchasePaymentPicker';
 
 const PurchaseForm = ( props ) => {
     const {
@@ -67,6 +68,9 @@ const PurchaseForm = ( props ) => {
     const [ supplierPrefilled, setSupplierPrefilled ] = useState( false );
     const initialProductsApplied = useRef(false);
 
+    // «¿Cómo se pagó?» (solo al crear): pagada desde caja/cuenta/otro, o a crédito.
+    const [ payment, setPayment ] = useState( { mode: '', source: '', due_date: '' } );
+    const [ paymentError, setPaymentError ] = useState( '' );
     const [ purchaseValue, setPurchaseValue ] = useState( {
         date: singlePurchase ? toLocalDateObject( singlePurchase.date ) : new Date(),
         warehouse_id: singlePurchase ? singlePurchase.warehouse_id : '',
@@ -189,6 +193,10 @@ const PurchaseForm = ( props ) => {
             } ) )
         } else if ( !purchaseValue.status_id ) {
             errorss[ 'status_id' ] = getFormattedMessage( 'globally.status.validate.label' )
+        } else if ( !singlePurchase && ( !payment.mode || ( payment.mode === 'PAID' && !payment.source ) ) ) {
+            const message = !payment.mode ? 'Indica cómo se pagó la compra.' : 'Elige de dónde salió el dinero.';
+            setPaymentError( message );
+            dispatch( addToast( { text: message, type: toastType.ERROR } ) );
         } else {
             isValid = true;
         }
@@ -286,6 +294,11 @@ const PurchaseForm = ( props ) => {
             notes: prepareData.notes,
             reference_code: '',
             status: prepareData.status_id.value ? prepareData.status_id.value : prepareData.status_id,
+        }
+        if ( !singlePurchase ) {
+            formValue.payment = payment.mode === 'PAID'
+                ? { mode: 'PAID', source: payment.source }
+                : { mode: 'CREDIT', due_date: payment.due_date || null };
         }
         return formValue
     };
@@ -450,6 +463,11 @@ const PurchaseForm = ( props ) => {
                                 errors={errors.status_id} defaultValue={statusDefaultValue[ 0 ]}
                                 placeholder={getFormattedMessage( 'purchase.select.status.label' )} />
                         </div>
+                        {!singlePurchase && <div className='sale-summary-section'>
+                            <div className='sale-summary-section-title'><i className='bi bi-cash-coin' /> ¿Cómo se pagó?</div>
+                            <PurchasePaymentPicker value={payment} total={calculateCartTotalAmount( updateProducts, purchaseValue )} error={paymentError}
+                                onChange={( next ) => { setPayment( next ); setPaymentError( '' ); }} />
+                        </div>}
                         <div className='sale-summary-section sale-notes-section'>
                             <label className='sale-summary-section-title' htmlFor='purchase-notes'><i className='bi bi-card-text' /> Información adicional</label>
                             <textarea id='purchase-notes' name='notes' className='form-control' rows={3}
