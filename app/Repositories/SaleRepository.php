@@ -804,6 +804,12 @@ class SaleRepository extends BaseRepository
                         'sale_unit',
                         'quantity',
                         'sub_total',
+                        // Sin el costo, la línea agregada al editar quedaba
+                        // con costo vacío y en «Pérdidas y ganancias» salía
+                        // con margen 100%.
+                        'unit_cost',
+                        'total_cost',
+                        'cost_is_estimated',
                     ]);
                     $sale->saleItems()->create($saleItemArray);
 
@@ -1073,6 +1079,19 @@ class SaleRepository extends BaseRepository
             $oldItem = (clone $item)->first();
             if (! $oldItem) {
                 throw new UnprocessableEntityHttpException('La línea no pertenece a la venta que intentas editar.');
+            }
+
+            // Una línea que ya se vendió conserva el costo por unidad de ese
+            // momento: cambiar la cantidad o el precio no debe reemplazarlo
+            // por el costo que el producto tenga hoy. Si cambia el producto o
+            // la presentación, se usa el costo recién calculado.
+            $samePresentation = (int) ($oldItem->product_presentation_id ?? 0) === (int) ($saleItem['product_presentation_id'] ?? 0);
+            if ($oldItem->unit_cost !== null
+                && (int) $oldItem->product_id === (int) $saleItem['product_id']
+                && $samePresentation) {
+                $saleItem['unit_cost'] = round((float) $oldItem->unit_cost, 6);
+                $saleItem['total_cost'] = round((float) $oldItem->unit_cost * (float) $saleItem['quantity'], 4);
+                $saleItem['cost_is_estimated'] = (bool) $oldItem->cost_is_estimated;
             }
 
             if ($oldItem && $oldItem->quantity != $saleItem['quantity']) {
