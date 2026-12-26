@@ -56,6 +56,7 @@ use App\Http\Controllers\API\CatalogOrderAPIController;
 use App\Http\Controllers\API\PublicCatalogController;
 use App\Http\Controllers\API\ElectronicInvoiceController;
 use App\Http\Controllers\API\SupplierAPIController;
+use App\Http\Controllers\API\SupplierDirectoryAPIController;
 use App\Http\Controllers\API\TransferAPIController;
 use App\Http\Controllers\API\TenantFileDownloadController;
 use App\Http\Controllers\API\UnitAPIController;
@@ -412,6 +413,11 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
 
     //suppliers route
     Route::middleware('permission:manage_suppliers')->group(function () {
+        // Lista con cifras, ficha y aviso de proveedor repetido.
+        Route::get('suppliers-directory', [SupplierDirectoryAPIController::class, 'index']);
+        Route::get('suppliers-directory/lookup', [SupplierDirectoryAPIController::class, 'lookup']);
+        Route::get('suppliers-directory/{supplier}', [SupplierDirectoryAPIController::class, 'show']);
+        Route::get('suppliers-directory/{supplier}/purchases', [SupplierDirectoryAPIController::class, 'purchases']);
         Route::resource('suppliers', SupplierAPIController::class)->except(['index']);
         Route::post('import-suppliers', [SupplierAPIController::class, 'importSuppliers']);
     });

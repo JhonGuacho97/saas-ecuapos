@@ -23,24 +23,24 @@ class SupplierImport implements ToCollection, WithChunkReading, WithStartRow, Wi
                 DB::beginTransaction();
 
                 $storeId = requireCurrentStoreId();
-                $supplierEmail = Supplier::whereEmail($row[1])->whereStoreId($storeId)->exists();
-                if ($supplierEmail) {
-                    throw new UnprocessableEntityHttpException('Email '.$row[1].' is already exist.');
+                // Solo el nombre es obligatorio; el correo se valida si viene.
+                $email = trim((string) ($row[1] ?? ''));
+                if ($email !== '' && Supplier::whereEmail($email)->whereStoreId($storeId)->exists()) {
+                    throw new UnprocessableEntityHttpException('El correo '.$email.' ya lo usa otro proveedor.');
+                }
+                if ($email !== '' && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    throw new UnprocessableEntityHttpException('El correo '.$email.' no es válido.');
                 }
 
-                if (preg_match("/^([a-z0-9\+_\-]+)(\.[a-z0-9\+_\-]+)*@([a-z0-9\-]+\.)+[a-z]{2,6}$/ix", trim($row[1])) == 0) {
-                    throw new UnprocessableEntityHttpException('Email '.$row[1].' is not the valid email address.');
-                }
-
-                $supplierData = [
+                $supplierData = Supplier::normalizeInput([
                     'name' => $row[0],
-                    'email' => $row[1],
-                    'phone' => $row[2],
-                    'country' => $row[3],
-                    'city' => $row[4],
-                    'address' => $row[5],
-                    'store_id' => $storeId,
-                ];
+                    'email' => $email,
+                    'phone' => (string) ($row[2] ?? ''),
+                    'country' => (string) ($row[3] ?? ''),
+                    'city' => (string) ($row[4] ?? ''),
+                    'address' => (string) ($row[5] ?? ''),
+                ]);
+                $supplierData['store_id'] = $storeId;
 
                 Supplier::create($supplierData);
 
@@ -71,11 +71,11 @@ class SupplierImport implements ToCollection, WithChunkReading, WithStartRow, Wi
     {
         return [
             '0' => 'required',
-            '1' => 'required',
-            '2' => 'required|numeric',
-            '3' => 'required',
-            '4' => 'required',
-            '5' => 'required',
+            '1' => 'nullable',
+            '2' => 'nullable',
+            '3' => 'nullable',
+            '4' => 'nullable',
+            '5' => 'nullable',
         ];
     }
 

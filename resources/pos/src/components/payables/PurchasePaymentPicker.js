@@ -6,7 +6,7 @@ import { SourcePicker, usePaymentContext } from './payablesShared';
  * dinero) o a crédito (con fecha límite opcional). Lo a crédito aparece en
  * «Por pagar».
  */
-const PurchasePaymentPicker = ({ value, onChange, total, error }) => {
+const PurchasePaymentPicker = ({ value, onChange, total, error, termsDays = null, supplierName = '' }) => {
     const context = usePaymentContext();
     const set = (changes) => onChange({ ...value, ...changes });
 
@@ -21,8 +21,10 @@ const PurchasePaymentPicker = ({ value, onChange, total, error }) => {
         </>}
         {value.mode === 'CREDIT' && <label>
             <span>Pagar hasta <small>(opcional)</small></span>
-            <input type='date' value={value.due_date || ''} min={context?.today || undefined} onChange={(event) => set({ due_date: event.target.value })} />
-            <small className='pay-hint'>Queda en «Por pagar». Puedes registrar pagos parciales cuando quieras.</small>
+            <input type='date' value={value.due_date || ''} min={context?.today || undefined} onChange={(event) => set({ due_date: event.target.value, auto_due: false })} />
+            <small className='pay-hint'>{value.auto_due && value.due_date
+                ? `Con el plazo de ${supplierName || 'este proveedor'}: ${termsDays} días. Puedes cambiarla.`
+                : 'Queda en «Por pagar». Puedes registrar pagos parciales cuando quieras.'}</small>
         </label>}
         {error && <p className='fin-error'><i className='bi bi-exclamation-circle' />{error}</p>}
     </div>;

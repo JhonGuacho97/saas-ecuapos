@@ -8,8 +8,8 @@ use App\Http\Requests\UpdateSupplierRequest;
 use App\Http\Resources\SupplierCollection;
 use App\Http\Resources\SupplierResource;
 use App\Imports\SupplierImport;
-use App\Models\Purchase;
 use App\Repositories\SupplierRepository;
+use App\Services\SupplierDirectoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
@@ -75,13 +75,12 @@ class SupplierAPIController extends AppBaseController
 
     public function destroy($id): JsonResponse
     {
-        $this->authorizeStoreOwnership($this->supplierRepository->find($id));
-        $purchaseModel = [
-            Purchase::class,
-        ];
-        $useSupplier = canDelete($purchaseModel, 'supplier_id', $id);
-        if ($useSupplier) {
-            $this->sendError('Supplier can\'t be deleted.');
+        $supplier = $this->supplierRepository->find($id);
+        $this->authorizeStoreOwnership($supplier);
+        // Borrar un proveedor borra en cascada sus compras y devoluciones:
+        // si tiene alguna (o pagos), no se elimina.
+        if (($movements = app(SupplierDirectoryService::class)->movementsCount($supplier)) > 0) {
+            return $this->sendError("{$supplier->name} tiene {$movements} compra(s), devolución(es) o pago(s) registrados; no se puede eliminar para no perder ese historial.");
         }
         $this->supplierRepository->delete($id);
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSelector } from 'react-redux';
+import { Tokens } from '../../constants';
 import '../finances/finances.scss';
 import './customers.scss';
 
@@ -87,4 +88,20 @@ export const ContactButtons = ({ phone, email, compact }) => {
         {digits && <a href={`tel:${digits}`} onClick={stop} title='Llamar'><i className='bi bi-telephone' />{!compact && 'Llamar'}</a>}
         {email && <a href={`mailto:${email}`} onClick={stop} title='Enviar correo'><i className='bi bi-envelope' />{!compact && 'Correo'}</a>}
     </span>;
+};
+
+/** Consulta de cédula/RUC en el SRI (la usan clientes y proveedores). */
+export const sriFetch = async (identification) => {
+    // fetch y no apiConfig: un 404 del SRI («no encontrado») no debe sacar
+    // al usuario de la pantalla, que es lo que hace el interceptor.
+    const headers = { Accept: 'application/json' };
+    const token = localStorage.getItem(Tokens.ADMIN);
+    const storeId = localStorage.getItem(Tokens.CURRENT_STORE_ID);
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (storeId) headers['X-Store-Id'] = storeId;
+    const response = await fetch(`/api/sri/lookup?identification=${encodeURIComponent(identification)}`, { headers });
+    let json = null;
+    try { json = await response.json(); } catch { /* respuesta vacía */ }
+    if (!response.ok) throw new Error(json?.debug_message || json?.message || 'No se encontró en el SRI.');
+    return json || {};
 };

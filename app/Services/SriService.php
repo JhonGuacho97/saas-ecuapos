@@ -150,6 +150,10 @@ class SriService
             'address' => $direccionCompleta ? str_replace('/', ', ', $direccionCompleta) : null,
             'city' => $this->resolveCityFromDireccionCompleta($direccionCompleta),
             'country' => 'ECUADOR',
+            // Extras para el formulario de proveedores (si el SRI los trae).
+            'trade_name' => ($tradeName = trim((string) ($matriz['nombreFantasiaComercial'] ?? ''))) !== '' ? $tradeName : null,
+            'status' => $data['estadoContribuyenteRuc'] ?? null,
+            'taxpayer_type' => $data['tipoContribuyente'] ?? null,
         ];
     }
 

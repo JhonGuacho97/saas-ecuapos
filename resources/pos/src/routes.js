@@ -24,6 +24,7 @@ const WarehouseDetail = lazyWithRetry(() => import(/* webpackChunkName: "warehou
 const Suppliers = lazyWithRetry(() => import(/* webpackChunkName: "supplier" */ "./components/supplier/Suppliers"), "Suppliers");
 const CreateSupplier = lazyWithRetry(() => import(/* webpackChunkName: "supplier" */ "./components/supplier/CreateSupplier"), "CreateSupplier");
 const EditSupplier = lazyWithRetry(() => import(/* webpackChunkName: "supplier" */ "./components/supplier/EditSupplier"), "EditSupplier");
+const SupplierDetail = lazyWithRetry(() => import(/* webpackChunkName: "supplier" */ "./components/supplier/SupplierDetail"), "SupplierDetail");
 
 // Clientes.
 const Customers = lazyWithRetry(() => import(/* webpackChunkName: "customer" */ "./components/customer/Customers"), "Customers");
@@ -271,6 +272,11 @@ export const route = [
     {
         path: "suppliers/edit/:id",
         ele: <EditSupplier />,
+        permission: Permissions.MANAGE_SUPPLIERS,
+    },
+    {
+        path: "suppliers/detail/:id",
+        ele: <SupplierDetail />,
         permission: Permissions.MANAGE_SUPPLIERS,
     },
     {

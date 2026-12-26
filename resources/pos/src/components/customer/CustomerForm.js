@@ -3,9 +3,9 @@ import { useDispatch } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import apiConfig from '../../config/apiConfig';
 import { addToast } from '../../store/action/toastAction';
-import { Tokens, toastType } from '../../constants';
+import { toastType } from '../../constants';
 import { validarIdentificacion } from '../../utils/identificacionValidator';
-import { apiMessage } from './customerShared';
+import { apiMessage, sriFetch } from './customerShared';
 import './customer-credit.scss';
 
 /**
@@ -25,21 +25,6 @@ const detectTipo = (value, passport) => {
     return String(value || '').length > 10 ? '04' : '05';
 };
 const isComplete = (tipo, value) => (tipo === '05' && value.length === 10) || (tipo === '04' && value.length === 13);
-
-const sriFetch = async (identification) => {
-    // fetch y no apiConfig: un 404 del SRI («no encontrado») no debe sacar
-    // al usuario de la pantalla, que es lo que hace el interceptor.
-    const headers = { Accept: 'application/json' };
-    const token = localStorage.getItem(Tokens.ADMIN);
-    const storeId = localStorage.getItem(Tokens.CURRENT_STORE_ID);
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (storeId) headers['X-Store-Id'] = storeId;
-    const response = await fetch(`/api/sri/lookup?identification=${encodeURIComponent(identification)}`, { headers });
-    let json = null;
-    try { json = await response.json(); } catch { /* respuesta vacía */ }
-    if (!response.ok) throw new Error(json?.debug_message || json?.message || 'No se encontró en el SRI.');
-    return json || {};
-};
 
 const CustomerForm = ({ customer = null }) => {
     const dispatch = useDispatch();

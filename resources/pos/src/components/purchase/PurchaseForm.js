@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { connect, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -27,6 +27,11 @@ import ProductMainCalculation from '../sales/ProductMainCalculation';
 import ReactSelect from '../../shared/select/reactSelect';
 import '../../assets/scss/custom/pages/sales-form.scss';
 import PurchasePaymentPicker from '../payables/PurchasePaymentPicker';
+
+const supplierLabel = ( supplier ) => {
+    const { name, identification } = supplier.attributes || {};
+    return identification ? `${name} · ${identification}` : name;
+};
 
 const PurchaseForm = ( props ) => {
     const {
@@ -142,11 +147,26 @@ const PurchaseForm = ( props ) => {
         if ( !singlePurchase && initialSupplierId && !purchaseValue.supplier_id && suppliers?.length ) {
             const match = suppliers.find( ( s ) => String( s.id ) === String( initialSupplierId ) );
             if ( match ) {
-                setPurchaseValue( inputs => ( { ...inputs, supplier_id: { value: match.id, label: match.attributes.name } } ) );
+                setPurchaseValue( inputs => ( { ...inputs, supplier_id: { value: match.id, label: supplierLabel( match ) } } ) );
                 setSupplierPrefilled( true );
             }
         }
     }, [ suppliers, initialSupplierId, singlePurchase ] );
+
+    // El proveedor se elige por nombre o por RUC: el RUC va en la etiqueta.
+    const supplierOptions = useMemo( () => ( suppliers || [] ).map( ( supplier ) => ( { ...supplier, label: supplierLabel( supplier ) } ) ), [ suppliers ] );
+    const selectedSupplierId = purchaseValue.supplier_id?.value ?? purchaseValue.supplier_id;
+    const selectedSupplier = ( suppliers || [] ).find( ( supplier ) => String( supplier.id ) === String( selectedSupplierId ) );
+    const termsDays = selectedSupplier?.attributes?.payment_terms_days ?? null;
+
+    // «A crédito»: la fecha límite se llena con el plazo habitual del
+    // proveedor (mientras no la cambien a mano).
+    useEffect( () => {
+        if ( singlePurchase || payment.mode !== 'CREDIT' || ( payment.due_date && !payment.auto_due ) ) return;
+        const days = Number( termsDays );
+        const due = termsDays !== null && days > 0 && purchaseValue.date ? dayjs( purchaseValue.date ).add( days, 'day' ).format( 'YYYY-MM-DD' ) : '';
+        if ( due !== ( payment.due_date || '' ) ) setPayment( ( current ) => ( { ...current, due_date: due, auto_due: Boolean( due ) } ) );
+    }, [ payment.mode, termsDays, purchaseValue.date, singlePurchase ] );
 
     useEffect( () => {
         // OJO: acá va fetchAllProducts(), NO fetchProductsByWarehouse().
@@ -370,7 +390,7 @@ const PurchaseForm = ( props ) => {
                             </div>
                             <div className='col-md-4'>
                                 <ReactSelect key={supplierPrefilled ? 'supplier-prefilled' : 'supplier-default'}
-                                    data={suppliers} onChange={onSupplierChange} defaultValue={purchaseValue.supplier_id}
+                                    data={supplierOptions} onChange={onSupplierChange} defaultValue={purchaseValue.supplier_id}
                                     title={getFormattedMessage( 'supplier.title' )} errors={errors.supplier_id}
                                     placeholder={placeholderText( 'purchase.select.supplier.placeholder.label' )} />
                             </div>
@@ -466,6 +486,7 @@ const PurchaseForm = ( props ) => {
                         {!singlePurchase && <div className='sale-summary-section'>
                             <div className='sale-summary-section-title'><i className='bi bi-cash-coin' /> ¿Cómo se pagó?</div>
                             <PurchasePaymentPicker value={payment} total={calculateCartTotalAmount( updateProducts, purchaseValue )} error={paymentError}
+                                termsDays={termsDays} supplierName={selectedSupplier?.attributes?.name}
                                 onChange={( next ) => { setPayment( next ); setPaymentError( '' ); }} />
                         </div>}
                         <div className='sale-summary-section sale-notes-section'>

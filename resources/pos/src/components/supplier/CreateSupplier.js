@@ -1,27 +1,20 @@
 import React from 'react';
-import {connect} from 'react-redux';
+import { Link } from 'react-router-dom';
 import MasterLayout from '../MasterLayout';
+import TabTitle from '../../shared/tab-title/TabTitle';
 import SupplierForm from './SupplierForm';
-import HeaderTitle from '../header/HeaderTitle';
-import {useNavigate} from 'react-router-dom';
-import {Filters} from '../../constants';
-import {addSupplier} from '../../store/action/supplierAction';
-import {getFormattedMessage} from '../../shared/sharedMethod';
+import '../customer/customerShared';
+import './supplierShared';
 
-const CreateSupplier = (props) => {
-    const {addSupplier} = props;
-    const navigate = useNavigate();
+const CreateSupplier = () => <MasterLayout>
+    <TabTitle title='Nuevo proveedor' />
+    <div className='fin-page cus-page sup-page'>
+        <div className='cus-form'>
+            <Link className='cus-back' to='/app/suppliers'><i className='bi bi-arrow-left' />Proveedores</Link>
+            <div className='fin-heading'><div><h1>Nuevo proveedor</h1><p>Escribe el RUC: traemos la razón social y la dirección del SRI.</p></div></div>
+        </div>
+        <SupplierForm />
+    </div>
+</MasterLayout>;
 
-    const addSupplierData = (formValue) => {
-        addSupplier(formValue, navigate, Filters.OBJ);
-    };
-
-    return (
-        <MasterLayout>
-            <HeaderTitle title={getFormattedMessage('supplier.create.title')} to='/app/suppliers'/>
-            <SupplierForm addSupplierData={addSupplierData}/>
-        </MasterLayout>
-    )
-};
-
-export default connect(null, {addSupplier})(CreateSupplier);
+export default CreateSupplier;
