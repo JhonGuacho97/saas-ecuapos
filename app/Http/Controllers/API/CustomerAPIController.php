@@ -16,6 +16,7 @@ use App\Models\SaleItem;
 use App\Models\SalesPayment;
 use App\Repositories\CustomerRepository;
 use App\Services\AccountsReceivableService;
+use App\Services\CustomerDirectoryService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -166,6 +167,16 @@ class CustomerAPIController extends AppBaseController
         $this->authorizeStoreOwnership($this->customerRepository->find($id));
         if (getSettingValue('default_customer') == $id) {
             return $this->SendError('Default customer can\'t be deleted');
+        }
+        // Borrar un cliente borra en cascada sus ventas, devoluciones, notas
+        // de crédito y proformas. Si tiene alguna, no se elimina.
+        $customer = Customer::findOrFail($id);
+        $directory = app(CustomerDirectoryService::class);
+        if ($directory->isWalkIn($customer)) {
+            return $this->sendError('Consumidor Final es un cliente del sistema y no se puede eliminar.');
+        }
+        if (($movements = $directory->movementsCount($customer)) > 0) {
+            return $this->sendError("{$customer->name} tiene {$movements} venta(s) o documento(s) registrados; no se puede eliminar para no perder ese historial.");
         }
         $this->customerRepository->delete($id);
 

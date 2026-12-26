@@ -29,6 +29,7 @@ const EditSupplier = lazyWithRetry(() => import(/* webpackChunkName: "supplier" 
 const Customers = lazyWithRetry(() => import(/* webpackChunkName: "customer" */ "./components/customer/Customers"), "Customers");
 const CreateCustomer = lazyWithRetry(() => import(/* webpackChunkName: "customer" */ "./components/customer/CreateCustomer"), "CreateCustomer");
 const EditCustomer = lazyWithRetry(() => import(/* webpackChunkName: "customer" */ "./components/customer/EditCustomer"), "EditCustomer");
+const CustomerDetail = lazyWithRetry(() => import(/* webpackChunkName: "customer" */ "./components/customer/CustomerDetail"), "CustomerDetail");
 
 // Usuarios y perfil.
 const User = lazyWithRetry(() => import(/* webpackChunkName: "user" */ "./components/users/User"), "User");
@@ -285,6 +286,11 @@ export const route = [
     {
         path: "customers/edit/:id",
         ele: <EditCustomer />,
+        permission: Permissions.MANAGE_CUSTOMERS,
+    },
+    {
+        path: "customers/detail/:id",
+        ele: <CustomerDetail />,
         permission: Permissions.MANAGE_CUSTOMERS,
     },
     {

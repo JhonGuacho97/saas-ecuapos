@@ -1,27 +1,19 @@
 import React from 'react';
-import {connect} from 'react-redux';
 import MasterLayout from '../MasterLayout';
-import HeaderTitle from '../header/HeaderTitle';
-import {useNavigate} from 'react-router-dom';
-import {Filters} from '../../constants';
+import TabTitle from '../../shared/tab-title/TabTitle';
+import { Link } from 'react-router-dom';
 import CustomerForm from './CustomerForm';
-import {addCustomer} from '../../store/action/customerAction';
-import {getFormattedMessage} from '../../shared/sharedMethod';
+import './customerShared';
 
-const CreateCustomer = (props) => {
-    const {addCustomer} = props;
-    const navigate = useNavigate();
+const CreateCustomer = () => <MasterLayout>
+    <TabTitle title='Nuevo cliente' />
+    <div className='fin-page cus-page'>
+        <div className='cus-form'>
+            <Link className='cus-back' to='/app/customers'><i className='bi bi-arrow-left' />Clientes</Link>
+            <div className='fin-heading'><div><h1>Nuevo cliente</h1><p>Empieza por la cédula o el RUC: buscamos sus datos en el SRI.</p></div></div>
+        </div>
+        <CustomerForm />
+    </div>
+</MasterLayout>;
 
-    const addCustomerData = (formValue) => {
-        addCustomer(formValue, navigate, Filters.OBJ);
-    };
-
-    return (
-        <MasterLayout>
-            <HeaderTitle title={getFormattedMessage('customer.create.title')} to='/app/customers'/>
-            <CustomerForm addCustomerData={addCustomerData}/>
-        </MasterLayout>
-    )
-};
-
-export default connect(null, {addCustomer})(CreateCustomer);
+export default CreateCustomer;

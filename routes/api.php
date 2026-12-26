@@ -8,6 +8,7 @@ use App\Http\Controllers\API\BrandAPIController;
 use App\Http\Controllers\API\CouponCodeAPIController;
 use App\Http\Controllers\API\CurrencyAPIController;
 use App\Http\Controllers\API\CustomerAPIController;
+use App\Http\Controllers\API\CustomerDirectoryAPIController;
 use App\Http\Controllers\API\DashboardAPIController;
 use App\Http\Controllers\API\ExpenseAPIController;
 use App\Http\Controllers\API\FinanceAPIController;
@@ -368,6 +369,11 @@ Route::middleware(['auth:sanctum', 'store.context', 'subscription.active'])->gro
 
     // customers route
     Route::middleware('permission:manage_customers')->group(function () {
+        // Lista con cifras, ficha y aviso de cliente repetido.
+        Route::get('customers-directory', [CustomerDirectoryAPIController::class, 'index']);
+        Route::get('customers-directory/lookup', [CustomerDirectoryAPIController::class, 'lookup']);
+        Route::get('customers-directory/{customer}', [CustomerDirectoryAPIController::class, 'show']);
+        Route::get('customers-directory/{customer}/purchases', [CustomerDirectoryAPIController::class, 'purchases']);
         Route::resource('customers', CustomerAPIController::class)->except(['index', 'store']);
         Route::post('import-customers', [CustomerAPIController::class, 'importCustomers']);
     });

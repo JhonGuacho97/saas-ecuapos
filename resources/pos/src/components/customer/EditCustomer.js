@@ -1,50 +1,38 @@
-import React, { useEffect } from 'react';
-import { connect } from 'react-redux';
-import { useParams } from 'react-router-dom'
-import { fetchCustomer } from '../../store/action/customerAction';
-import HeaderTitle from '../header/HeaderTitle';
+import React, { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import MasterLayout from '../MasterLayout';
+import TabTitle from '../../shared/tab-title/TabTitle';
+import TopProgressBar from '../../shared/components/loaders/TopProgressBar';
+import apiConfig from '../../config/apiConfig';
 import CustomerForm from './CustomerForm';
-import { getFormattedMessage } from '../../shared/sharedMethod';
-import TopProgressBar from "../../shared/components/loaders/TopProgressBar";
+import './customerShared';
 
-const EditCustomer = (props) => {
-    const { fetchCustomer, customers } = props;
+const FIELDS = ['name', 'email', 'phone', 'tipo_identificacion', 'identification', 'country', 'city', 'address', 'credit_enabled', 'credit_limit', 'default_payment_terms_days'];
+
+const EditCustomer = () => {
     const { id } = useParams();
+    const [customer, setCustomer] = useState(null);
 
     useEffect(() => {
-        fetchCustomer(id);
-    }, []);
+        setCustomer(null);
+        apiConfig.get(`customers/${id}`).then((response) => {
+            const attributes = response.data.data.attributes || {};
+            setCustomer({ id: Number(id), ...Object.fromEntries(FIELDS.map((key) => [key, attributes[key]])) });
+        }).catch(() => setCustomer(false));
+    }, [id]);
 
-    const itemsValue = customers && customers.length === 1 && customers.map(customer => ({
-        name: customer.attributes.name,
-        email: customer.attributes.email,
-        phone: customer.attributes.phone,
-        tipo_identificacion: customer.attributes.tipo_identificacion,
-        identification: customer.attributes.identification,
-        country: customer.attributes.country,
-        city: customer.attributes.city,
-        address: customer.attributes.address,
-        dob: customer.attributes.dob,
-        credit_enabled: customer.attributes.credit_enabled,
-        credit_limit: customer.attributes.credit_limit,
-        default_payment_terms_days: customer.attributes.default_payment_terms_days,
-        id: customer.id
-    }));
-
-    return (
-        <MasterLayout>
-            <TopProgressBar />
-            <HeaderTitle title={getFormattedMessage('customer.edit.title')} to='/app/customers' />
-            {customers.length === 1 && <CustomerForm singleCustomer={itemsValue} id={id} />}
-        </MasterLayout>
-    )
+    return <MasterLayout>
+        <TabTitle title='Editar cliente' />
+        {customer === null && <TopProgressBar />}
+        <div className='fin-page cus-page'>
+            <div className='cus-form'>
+                <Link className='cus-back' to={`/app/customers/detail/${id}`}><i className='bi bi-arrow-left' />Ficha del cliente</Link>
+                <div className='fin-heading'><div><h1>Editar cliente</h1>{customer && <p>{customer.name}</p>}</div></div>
+            </div>
+            {customer && <CustomerForm key={customer.id} customer={customer} />}
+            {customer === false && <div className='cus-empty'><i className='bi bi-person-x' /><h3>No encontramos este cliente</h3></div>}
+        </div>
+    </MasterLayout>;
 };
 
-const mapStateToProps = (state) => {
-    const { customers } = state;
-    return { customers }
-};
-
-export default connect(mapStateToProps, { fetchCustomer })(EditCustomer);
-
+export default EditCustomer;

@@ -37,6 +37,7 @@ export const routePermissions = [
     { path: "customers", permission: Permissions.MANAGE_CUSTOMERS },
     { path: "customers/create", permission: Permissions.MANAGE_CUSTOMERS },
     { path: "customers/edit/:id", permission: Permissions.MANAGE_CUSTOMERS },
+    { path: "customers/detail/:id", permission: Permissions.MANAGE_CUSTOMERS },
     { path: "users", permission: Permissions.MANAGE_USER },
     { path: "users/create", permission: Permissions.MANAGE_USER },
     { path: "users/edit/:id", permission: Permissions.MANAGE_USER },
